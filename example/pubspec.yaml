@@ -1,0 +1,16 @@
+name: cookie_panda_example
+description: Sample app showing the 3-line Cookie Panda Flutter integration.
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cookie_panda:
+    path: ../
+
+flutter:
+  uses-material-design: true
