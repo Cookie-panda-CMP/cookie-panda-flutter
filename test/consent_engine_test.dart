@@ -1,0 +1,91 @@
+// Consent engine: selection → strings, and IABTCF_* key map.
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:cookie_panda/src/consent.dart';
+import 'package:cookie_panda/src/inapp_keys.dart';
+
+void main() {
+  final created = DateTime.utc(2026, 6, 17, 10, 0, 0);
+
+  group('buildConsentStrings', () {
+    test('accept-all selection matches the verified accept-all TC string', () {
+      final s = buildConsentStrings(
+        selection: const TcfSelection(
+          purposes: {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11},
+          specialFeatures: {1, 2},
+          vendors: {1, 2, 3, 755, 800},
+          acProviders: {100, 50, 200},
+        ),
+        cmpId: 300,
+        cmpVersion: 2,
+        consentLanguage: 'EN',
+        publisherCountryCode: 'DE',
+        vendorListVersion: 200,
+        disclosedVendors: {1, 2, 3, 755, 800},
+        disclosedAc: {100, 50, 200, 999},
+        created: created,
+      );
+      expect(
+        s.tcString,
+        'CQl-GFAQl-GFAEsACAENDIEsAP_gAAAAAAYgGQOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAEAAAAAA.IGQOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAEA',
+      );
+      expect(s.acString, '2~50.100.200~dv.50.100.200.999');
+    });
+
+    test('reject-all selection produces no purposes + empty AC', () {
+      final s = buildConsentStrings(
+        selection: TcfSelection.rejectAll(),
+        cmpId: 300,
+        cmpVersion: 2,
+        consentLanguage: 'EN',
+        publisherCountryCode: 'FR',
+        vendorListVersion: 200,
+        disclosedVendors: const {1, 2, 3},
+        disclosedAc: const {},
+        created: created,
+      );
+      expect(s.tcString, 'CQl-GFAQl-GFAEsACAENDIEgAAAAAAAAAAqIAAAAAAAA.IABu');
+      expect(s.acString, '2~~dv.');
+    });
+  });
+
+  group('buildIabTcfKeys', () {
+    test('bitstrings + key names', () {
+      final k = buildIabTcfKeys(
+        tcString: 'TC',
+        addtlConsent: '2~50~dv.50',
+        gdprApplies: true,
+        cmpId: 300,
+        cmpVersion: 2,
+        publisherCC: 'DE',
+        purposeConsents: {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11},
+        specialFeatureOptIns: {1, 2},
+        vendorConsents: {1, 8},
+      );
+      expect(k['IABTCF_CmpSdkID'], 300);
+      expect(k['IABTCF_PolicyVersion'], 4);
+      expect(k['IABTCF_gdprApplies'], 1);
+      expect(k['IABTCF_PublisherCC'], 'DE');
+      expect(k['IABTCF_TCString'], 'TC');
+      expect(k['IABTCF_AddtlConsent'], '2~50~dv.50');
+      expect(k['IABTCF_PurposeConsents'], '111111111110000000000000');
+      expect(k['IABTCF_SpecialFeaturesOptIns'], '110000000000');
+      // VendorConsents length = max id (8): positions 1 and 8 set.
+      expect(k['IABTCF_VendorConsents'], '10000001');
+    });
+
+    test('reject-all → all-zero purpose bits', () {
+      final k = buildIabTcfKeys(
+        tcString: '',
+        addtlConsent: '2~~dv.',
+        gdprApplies: true,
+        cmpId: 300,
+        cmpVersion: 2,
+        publisherCC: 'FR',
+        purposeConsents: const {},
+      );
+      expect(k['IABTCF_PurposeConsents'], '000000000000000000000000');
+      expect(k['IABTCF_VendorConsents'], '');
+    });
+  });
+}

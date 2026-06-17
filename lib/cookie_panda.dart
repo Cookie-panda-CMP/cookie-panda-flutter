@@ -1,17 +1,15 @@
 /// Cookie Panda — Flutter SDK.
 ///
-/// Drop-in consent banner for Flutter apps (iOS, Android, Android TV).
-/// Stores IAB TCF v2.2-shape keys via shared_preferences so most ad SDKs
-/// pick them up automatically. Localised in 10 built-in languages.
+/// Drop-in consent banner for Flutter apps (iOS, Android, Android TV). Renders
+/// the native templates, builds a spec-valid IAB TCF v2.2 TC string + Google AC
+/// string on-device, writes the standard `IABTCF_*` keys (so ad SDKs read
+/// consent), and posts the record to the Cookie Panda edge.
 ///
-/// Usage:
 /// ```dart
-/// import 'package:cookie_panda/cookie_panda.dart';
-///
 /// MaterialApp(
 ///   home: CookiePandaScope(
 ///     token: 'cp_xxx',
-///     apiBaseUrl: 'https://edge.example.com',
+///     apiBaseUrl: 'https://edge.cookiepanda.app',
 ///     child: const MyHomePage(),
 ///   ),
 /// );
@@ -24,50 +22,54 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/material.dart';
 
 import 'src/api.dart';
-import 'src/banner_widget.dart';
-import 'src/i18n.dart';
+import 'src/app_config.dart';
+import 'src/consent.dart';
+import 'src/inapp_keys.dart';
 import 'src/storage.dart';
+import 'src/templates.dart';
 import 'src/types.dart';
 
-export 'src/types.dart' show BannerConfig, BannerLayout, ConsentCategories;
+export 'src/types.dart' show ConsentCategories;
 export 'src/app_config.dart';
 export 'src/templates.dart';
+export 'src/consent.dart' show TcfSelection, ConsentStrings, buildConsentStrings;
 
-/// Wraps your app's child tree. Detects whether a consent has already been
-/// stored; if not, overlays the banner and posts the user's choice to the
-/// Cookie Panda edge service. Already-decided visitors see nothing.
+enum _Stage { loading, firstSurface, customize, hidden }
+
+/// Wraps your app. Shows the consent banner on first launch (or after wiping
+/// stored consent) and overlays it on top of [child]; already-decided visitors
+/// see nothing.
 class CookiePandaScope extends StatefulWidget {
   final Widget child;
 
   /// Website / app token from the Cookie Panda admin.
   final String token;
 
-  /// Override the API base URL (e.g. "https://edge.cookiepanda.example.com").
-  /// Required in production; we can't infer it.
+  /// Edge API base URL (e.g. "https://edge.cookiepanda.app").
   final String apiBaseUrl;
 
-  /// Force a locale. Default: the device locale.
-  final String? locale;
+  /// Render the TV (10-foot, D-pad) template instead of the mobile sheet.
+  /// Set true on Android TV / CTV builds.
+  final bool tv;
 
   /// Skip the banner if a previous decision is stored. Default: true.
   final bool rememberDecision;
 
-  /// Honor a "respect_gpc" hint from remote config. (No mobile GPC mechanism
-  /// in v0.1; provided for forward-compat.)
-  final bool respectGpc;
-
   /// Called whenever the user updates consent.
   final ValueChanged<ConsentCategories>? onChange;
+
+  /// Inject an API client (tests).
+  final CookiePandaApi? api;
 
   const CookiePandaScope({
     super.key,
     required this.child,
     required this.token,
     required this.apiBaseUrl,
-    this.locale,
+    this.tv = false,
     this.rememberDecision = true,
-    this.respectGpc = true,
     this.onChange,
+    this.api,
   });
 
   @override
@@ -75,115 +77,169 @@ class CookiePandaScope extends StatefulWidget {
 }
 
 class _CookiePandaScopeState extends State<CookiePandaScope> {
-  late final CookiePandaApi _api;
-  BannerConfig _banner = const BannerConfig();
-  bool _ready = false;
-  bool _showBanner = false;
-  Map<String, Map<String, dynamic>> _customerTranslations = const {};
+  late final CookiePandaApi _api = widget.api ?? CookiePandaApi(baseUrl: widget.apiBaseUrl);
+  RemoteConfig _remote = const RemoteConfig();
+  _Stage _stage = _Stage.loading;
+  String _lang = 'EN';
 
   @override
   void initState() {
     super.initState();
-    _api = CookiePandaApi(baseUrl: widget.apiBaseUrl);
     _bootstrap();
   }
 
   Future<void> _bootstrap() async {
-    // 1. Skip immediately if we already have stored consent.
     if (widget.rememberDecision) {
       final stored = await CookiePandaStorage.loadConsent();
       if (stored != null) {
-        setState(() { _ready = true; _showBanner = false; });
+        if (mounted) setState(() => _stage = _Stage.hidden);
         return;
       }
     }
-
-    // 2. Fetch remote config; tolerate failure by using built-in defaults.
-    BannerConfig banner = const BannerConfig();
-    Map<String, Map<String, dynamic>> translations = const {};
     try {
-      final remote = await _api.fetchConfig(widget.token);
-      banner = remote.banner;
-      translations = remote.translations;
+      _remote = await _api.fetchConfig(widget.token, platform: widget.tv ? 'tv' : 'flutter');
     } catch (_) {
-      /* network failure → bundled defaults */
+      _remote = const RemoteConfig();
     }
-
-    // 3. Apply locale-aware copy on top of remote config.
-    final locale = _detectLocale();
-    final bundled = defaultTranslations[locale] ?? defaultTranslations['en']!;
-    final customer = translations[locale];
-    final localised = banner
-        .applyTranslation(bundled)
-        .applyTranslation(customer);
-
-    setState(() {
-      _banner = localised;
-      _customerTranslations = translations;
-      _ready = true;
-      _showBanner = true;
-    });
+    _lang = _detectLang();
+    if (mounted) setState(() => _stage = _Stage.firstSurface);
   }
 
-  String _detectLocale() {
-    if (widget.locale != null) return normalizeLocale(widget.locale);
+  String _detectLang() {
     try {
-      final l = PlatformDispatcher.instance.locale;
-      return normalizeLocale(l.languageCode);
+      return PlatformDispatcher.instance.locale.languageCode.toUpperCase();
     } catch (_) {
-      return 'en';
+      return 'EN';
     }
   }
 
-  Future<void> _commit(ConsentCategories categories) async {
-    // Stub TC string for v0.1 — full encoder ships in v0.2 (sharing logic
-    // with sdks/web/src/tcf/encoder.ts).
-    const tcString = 'CQAAAAAAAAAAAAAAAAAAAAAAAA';
-    await CookiePandaStorage.save(
-      categories: categories,
-      tcString: tcString,
-      gdprApplies: true,
+  AppBannerConfig get _config => widget.tv
+      ? _remote.banner.copyWith(
+          template: ConsentTemplate.tvFullscreen,
+          tv: const TvSettings(enabled: true),
+        )
+      : _remote.banner;
+
+  ConsentCategories _categoriesFor(Set<int> purposes) {
+    bool any(List<int> ids) => ids.any(purposes.contains);
+    return ConsentCategories(
+      necessary: true,
+      analytics: any(const [7, 8, 9, 10]),
+      advertising: any(const [2, 3, 4, 5, 6, 11]),
+      preferences: purposes.contains(1),
     );
+  }
+
+  Future<void> _commit(TcfSelection selection) async {
+    final categories = _categoriesFor(selection.purposes);
+
+    var tcString = '';
+    var acString = '';
+    if (_remote.tcfApplies) {
+      final strings = buildConsentStrings(
+        selection: selection,
+        cmpId: _remote.cmpId,
+        cmpVersion: _remote.cmpVersion,
+        consentLanguage: _lang,
+        publisherCountryCode: _remote.country ?? 'AA',
+        vendorListVersion: _remote.vendorListVersion,
+      );
+      tcString = strings.tcString;
+      acString = strings.acString;
+      await writeIabTcfKeys(buildIabTcfKeys(
+        tcString: tcString,
+        addtlConsent: acString,
+        gdprApplies: true,
+        cmpId: _remote.cmpId,
+        cmpVersion: _remote.cmpVersion,
+        publisherCC: _remote.country ?? '',
+        purposeConsents: selection.purposes,
+        specialFeatureOptIns: selection.specialFeatures,
+        vendorConsents: selection.vendors,
+      ));
+    }
+
+    await CookiePandaStorage.saveConsent(categories);
     final subject = await CookiePandaStorage.getOrCreateSubjectId();
     try {
       await _api.recordConsent(
         token: widget.token,
         subjectId: subject,
-        categories: categories,
+        categories: Map<String, bool>.from(categories.toMap()),
         tcString: tcString,
+        acString: acString,
+        source: widget.tv ? 'ctv' : 'mobile',
         userAgent: _userAgent(),
       );
     } catch (_) {
-      /* offline / failure → kept locally, will be retried on next launch */
+      /* offline → kept locally, retried next launch */
     }
+
     widget.onChange?.call(categories);
-    if (mounted) setState(() => _showBanner = false);
+    if (mounted) setState(() => _stage = _Stage.hidden);
+  }
+
+  // Selection builders.
+  TcfSelection _acceptAll() => TcfSelection.acceptAll(allVendors: const {}, allAcProviders: const {});
+
+  TcfSelection _fromGroups(Map<String, bool> groupState, Map<String, bool> sfState) {
+    final purposes = <int>{};
+    for (final g in defaultConsentGroups) {
+      if (groupState[g.name] ?? false) purposes.addAll(g.purposeIds);
+    }
+    final sf = <int>{};
+    for (final g in defaultSpecialFeatures) {
+      if (sfState[g.name] ?? false) sf.addAll(g.purposeIds);
+    }
+    return TcfSelection(purposes: purposes, specialFeatures: sf);
   }
 
   String _userAgent() {
     try {
-      return 'CookiePanda-Flutter/0.1 (${Platform.operatingSystem}; ${Platform.operatingSystemVersion})';
+      return 'CookiePanda-Flutter/0.2 (${Platform.operatingSystem})';
     } catch (_) {
-      return 'CookiePanda-Flutter/0.1';
+      return 'CookiePanda-Flutter/0.2';
     }
+  }
+
+  Widget _overlay() {
+    if (_stage == _Stage.customize) {
+      return MobileCustomizeTemplate(
+        config: _config,
+        groups: defaultConsentGroups,
+        specialFeatures: defaultSpecialFeatures,
+        onAcceptAll: () => _commit(_acceptAll()),
+        onSave: (g, sf) => _commit(_fromGroups(g, sf)),
+      );
+    }
+    if (widget.tv) {
+      return TvConsentTemplate(
+        config: _config,
+        onAcceptAll: () => _commit(_acceptAll()),
+        onRejectAll: () => _commit(TcfSelection.rejectAll()),
+        onManage: () => setState(() => _stage = _Stage.customize),
+      );
+    }
+    return Stack(
+      children: [
+        Positioned.fill(child: ColoredBox(color: Colors.black.withValues(alpha: 0.35))),
+        MobileSheetTemplate(
+          config: _config,
+          onAcceptAll: () => _commit(_acceptAll()),
+          onRejectAll: () => _commit(TcfSelection.rejectAll()),
+          onCustomize: () => setState(() => _stage = _Stage.customize),
+        ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final showBanner = _stage == _Stage.firstSurface || _stage == _Stage.customize;
     return Stack(
       children: [
         widget.child,
-        if (_ready && _showBanner)
-          Positioned.fill(
-            child: IgnorePointer(
-              ignoring: false,
-              child: CookiePandaBanner(
-                config: _banner,
-                onAcceptAll: () => _commit(ConsentCategories.acceptAll()),
-                onRejectAll: () => _commit(ConsentCategories.necessaryOnly()),
-              ),
-            ),
-          ),
+        if (showBanner) Positioned.fill(child: _overlay()),
       ],
     );
   }

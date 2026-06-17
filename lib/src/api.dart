@@ -1,70 +1,135 @@
+/// Edge API client: fetch remote config, post consent.
+library;
+
 import 'dart:convert';
 
+import 'package:flutter/material.dart' show Color;
 import 'package:http/http.dart' as http;
 
-import 'types.dart';
+import 'app_config.dart';
+
+// EU/EEA + UK + Switzerland — where the IAB TCF applies (mirrors the web SDK's
+// jurisdiction resolver, condensed).
+const Set<String> _tcfCountries = {
+  'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GB', 'GR',
+  'HR', 'HU', 'IE', 'IS', 'IT', 'LI', 'LT', 'LU', 'LV', 'MT', 'NL', 'NO', 'PL',
+  'PT', 'RO', 'SE', 'SI', 'SK', 'CH', 'UK',
+};
 
 class RemoteConfig {
-  final BannerConfig banner;
-  final Map<String, Map<String, dynamic>> translations; // locale → field overrides
+  final AppBannerConfig banner;
+  final Map<String, Map<String, dynamic>> translations; // locale → copy overrides
+  final int cmpId;
+  final int cmpVersion;
+  final int vendorListVersion;
+  final String? country;
+  final bool tcfApplies;
+  final String? gvlUrl;
 
-  const RemoteConfig({required this.banner, this.translations = const {}});
+  const RemoteConfig({
+    this.banner = const AppBannerConfig(),
+    this.translations = const {},
+    this.cmpId = 0,
+    this.cmpVersion = 1,
+    this.vendorListVersion = 0,
+    this.country,
+    this.tcfApplies = true,
+    this.gvlUrl,
+  });
 
   factory RemoteConfig.fromJson(Map<String, dynamic> json) {
-    final rawBanner = json['banner'] as Map?;
-    final banner = BannerConfig.fromRemote(rawBanner?.cast<String, dynamic>());
+    final rawBanner = (json['banner'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final colors = (rawBanner['colors'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final copy = (rawBanner['copy'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final compliance = (json['compliance'] as Map?)?.cast<String, dynamic>() ?? const {};
 
-    final translationsRaw = (rawBanner?.cast<String, dynamic>())?['copy'] is Map
-        ? ((rawBanner!.cast<String, dynamic>())['copy'] as Map?)?['translations']
-        : null;
+    final theme = AppBannerTheme(
+      primary: _hex(colors['primary'], const Color(0xFF15171C)),
+      surface: _hex(colors['background'], const Color(0xFFFFFFFF)),
+      surfaceDark: _hex(colors['background_dark'], const Color(0xFF15171C)),
+      text: _hex(colors['text'], const Color(0xFF0A0A0C)),
+      textDark: _hex(colors['text_dark'], const Color(0xFFFAFAFA)),
+    );
+    final bannerCopy = AppBannerCopy(
+      title: copy['title'] as String? ?? const AppBannerCopy().title,
+      message: copy['message'] as String? ?? const AppBannerCopy().message,
+      acceptAll: copy['accept_text'] as String? ?? const AppBannerCopy().acceptAll,
+      rejectAll: copy['reject_text'] as String? ?? const AppBannerCopy().rejectAll,
+      customize: copy['settings_text'] as String? ?? const AppBannerCopy().customize,
+      save: copy['save_text'] as String? ?? const AppBannerCopy().save,
+    );
+
     final translations = <String, Map<String, dynamic>>{};
-    if (translationsRaw is Map) {
-      for (final entry in translationsRaw.entries) {
-        if (entry.value is Map) {
-          translations[entry.key.toString()] =
-              Map<String, dynamic>.from(entry.value as Map);
-        }
-      }
+    final tRaw = copy['translations'];
+    if (tRaw is Map) {
+      tRaw.forEach((k, v) {
+        if (v is Map) translations[k.toString()] = Map<String, dynamic>.from(v);
+      });
     }
-    return RemoteConfig(banner: banner, translations: translations);
+
+    final country = (json['country'] as String?)?.toUpperCase();
+    final jurisdiction = compliance['jurisdiction'] as String?;
+    final tcfApplies =
+        jurisdiction == 'gdpr' || (country != null && _tcfCountries.contains(country));
+
+    return RemoteConfig(
+      banner: AppBannerConfig(theme: theme, copy: bannerCopy),
+      translations: translations,
+      cmpId: (json['cmp_id'] as num?)?.toInt() ?? 0,
+      cmpVersion: (json['cmp_version'] as num?)?.toInt() ?? 1,
+      vendorListVersion: (json['vendor_list_version'] as num?)?.toInt() ?? 0,
+      country: country,
+      tcfApplies: tcfApplies,
+      gvlUrl: compliance['gvl_url'] as String?,
+    );
   }
+}
+
+Color _hex(dynamic v, Color fallback) {
+  if (v is String && v.startsWith('#') && v.length == 7) {
+    final parsed = int.tryParse(v.substring(1), radix: 16);
+    if (parsed != null) return Color(0xFF000000 | parsed);
+  }
+  return fallback;
 }
 
 class CookiePandaApi {
   final String baseUrl;
   final http.Client _http;
 
-  CookiePandaApi({required this.baseUrl, http.Client? client})
-      : _http = client ?? http.Client();
+  CookiePandaApi({required this.baseUrl, http.Client? client}) : _http = client ?? http.Client();
 
-  Future<RemoteConfig> fetchConfig(String token) async {
-    final uri = Uri.parse('$baseUrl/v1/config/${Uri.encodeComponent(token)}');
+  Future<RemoteConfig> fetchConfig(String token, {String platform = 'flutter'}) async {
+    final uri = Uri.parse('$baseUrl/v1/config/${Uri.encodeComponent(token)}?platform=$platform');
     final res = await _http.get(uri).timeout(const Duration(seconds: 8));
     if (res.statusCode != 200) {
       throw Exception('config fetch failed (${res.statusCode})');
     }
-    final json = jsonDecode(res.body) as Map<String, dynamic>;
-    return RemoteConfig.fromJson(json);
+    return RemoteConfig.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
   Future<void> recordConsent({
     required String token,
     required String subjectId,
-    required ConsentCategories categories,
+    required Map<String, bool> categories,
     required String tcString,
+    String? acString,
+    String? gppString,
+    List<int> gppSid = const [],
+    String source = 'mobile',
     String? userAgent,
-    String? pageUrl,
   }) async {
     final uri = Uri.parse('$baseUrl/v1/consents');
     final body = jsonEncode({
-      'website_token': token, // single endpoint accepts website_token OR app_token
       'app_token': token,
-      'source': 'flutter',
+      'source': source,
       'subject_id': subjectId,
-      'categories': categories.toMap(),
-      'tcf_string': tcString,
+      'categories': categories,
+      if (tcString.isNotEmpty) 'tcf_string': tcString,
+      if (acString != null && acString.isNotEmpty) 'gac_string': acString,
+      if (gppString != null && gppString.isNotEmpty) 'gpp_string': gppString,
+      if (gppSid.isNotEmpty) 'gpp_sid': gppSid,
       if (userAgent != null) 'user_agent': userAgent,
-      if (pageUrl != null) 'page_url': pageUrl,
       'idempotency_key': '$subjectId:${DateTime.now().toUtc().toIso8601String()}',
     });
     await _http
