@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cookie_panda/cookie_panda.dart';
 import 'package:cookie_panda/src/api.dart';
+import 'package:cookie_panda/src/gvl_atp.dart';
 
 class _FakeApi extends CookiePandaApi {
   bool recorded = false;
@@ -24,6 +25,12 @@ class _FakeApi extends CookiePandaApi {
       country: 'DE',
     );
   }
+
+  @override
+  Future<Gvl> fetchGvl({String? gvlUrl}) async => const Gvl(version: 200, vendorIds: {1, 2, 8});
+
+  @override
+  Future<Set<int>> fetchAtp() async => {50, 100, 200};
 
   @override
   Future<void> recordConsent({
@@ -72,7 +79,8 @@ void main() {
     expect(changed?.analytics, isTrue);
     expect(api.tcString, isNotEmpty, reason: 'TC string must be real, not a stub');
     expect(api.tcString, startsWith('C'), reason: 'TCF v2.x strings start with the version-2 base64url byte');
-    expect(api.acString, startsWith('2~'));
+    // Accept-all consents to every disclosed Google ad partner → a real AC string.
+    expect(api.acString, '2~50.100.200~dv.50.100.200');
     expect(find.text('Accept all'), findsNothing, reason: 'banner should be dismissed after a decision');
   });
 

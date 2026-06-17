@@ -82,6 +82,12 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
   _Stage _stage = _Stage.loading;
   String _lang = 'EN';
 
+  // Disclosed sets, fetched in TCF jurisdictions to populate the TC vendor
+  // section + the real Google AC string.
+  Set<int> _allVendors = const {};
+  Set<int> _allAtp = const {};
+  int _gvlVersion = 0;
+
   @override
   void initState() {
     super.initState();
@@ -102,7 +108,25 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
       _remote = const RemoteConfig();
     }
     _lang = _detectLang();
+    if (_remote.tcfApplies) await _loadDisclosed();
     if (mounted) setState(() => _stage = _Stage.firstSurface);
+  }
+
+  /// Load the GVL + ATP lists so consent can disclose the full vendor/partner
+  /// set and emit a real AC string. Both degrade gracefully.
+  Future<void> _loadDisclosed() async {
+    try {
+      final gvl = await _api.fetchGvl(gvlUrl: _remote.gvlUrl);
+      _allVendors = gvl.vendorIds;
+      _gvlVersion = gvl.version;
+    } catch (_) {
+      /* GVL unavailable — TC string still valid, vendor section empty */
+    }
+    try {
+      _allAtp = await _api.fetchAtp();
+    } catch (_) {
+      /* ATP mirror unavailable — AC string discloses none */
+    }
   }
 
   String _detectLang() {
@@ -142,7 +166,9 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
         cmpVersion: _remote.cmpVersion,
         consentLanguage: _lang,
         publisherCountryCode: _remote.country ?? 'AA',
-        vendorListVersion: _remote.vendorListVersion,
+        vendorListVersion: _gvlVersion > 0 ? _gvlVersion : _remote.vendorListVersion,
+        disclosedVendors: _allVendors,
+        disclosedAc: _allAtp,
       );
       tcString = strings.tcString;
       acString = strings.acString;
@@ -180,7 +206,8 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
   }
 
   // Selection builders.
-  TcfSelection _acceptAll() => TcfSelection.acceptAll(allVendors: const {}, allAcProviders: const {});
+  TcfSelection _acceptAll() =>
+      TcfSelection.acceptAll(allVendors: _allVendors, allAcProviders: _allAtp);
 
   TcfSelection _fromGroups(Map<String, bool> groupState, Map<String, bool> sfState) {
     final purposes = <int>{};
@@ -191,7 +218,15 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     for (final g in defaultSpecialFeatures) {
       if (sfState[g.name] ?? false) sf.addAll(g.purposeIds);
     }
-    return TcfSelection(purposes: purposes, specialFeatures: sf);
+    // Vendors follow ad/analytics consent; ATP partners follow ad consent.
+    final hasAd = purposes.intersection(const {2, 3, 4, 5, 6, 11}).isNotEmpty;
+    final hasAnalytics = purposes.intersection(const {7, 8, 9, 10}).isNotEmpty;
+    return TcfSelection(
+      purposes: purposes,
+      specialFeatures: sf,
+      vendors: (hasAd || hasAnalytics) ? _allVendors : const {},
+      acProviders: hasAd ? _allAtp : const {},
+    );
   }
 
   String _userAgent() {

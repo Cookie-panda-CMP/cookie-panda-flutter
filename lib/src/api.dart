@@ -7,6 +7,7 @@ import 'package:flutter/material.dart' show Color;
 import 'package:http/http.dart' as http;
 
 import 'app_config.dart';
+import 'gvl_atp.dart';
 
 // EU/EEA + UK + Switzerland — where the IAB TCF applies (mirrors the web SDK's
 // jurisdiction resolver, condensed).
@@ -106,6 +107,22 @@ class CookiePandaApi {
       throw Exception('config fetch failed (${res.statusCode})');
     }
     return RemoteConfig.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// Fetch the Global Vendor List (from [gvlUrl] or the IAB default).
+  Future<Gvl> fetchGvl({String? gvlUrl}) async {
+    final uri = Uri.parse(gvlUrl != null && gvlUrl.isNotEmpty ? gvlUrl : defaultGvlUrl);
+    final res = await _http.get(uri).timeout(const Duration(seconds: 12));
+    if (res.statusCode != 200) throw Exception('gvl fetch failed (${res.statusCode})');
+    return parseGvl(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// Fetch the Google ATP provider list from the edge mirror.
+  Future<Set<int>> fetchAtp() async {
+    final uri = Uri.parse('$baseUrl/v1/ac-providers.json');
+    final res = await _http.get(uri).timeout(const Duration(seconds: 12));
+    if (res.statusCode != 200) throw Exception('atp fetch failed (${res.statusCode})');
+    return parseAtp(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
   Future<void> recordConsent({
