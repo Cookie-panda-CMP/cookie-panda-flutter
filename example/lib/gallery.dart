@@ -13,8 +13,14 @@ import 'package:cookie_panda/src/templates.dart';
 import 'package:flutter/material.dart';
 
 void main() {
+  // View is chosen by URL query (web) or --dart-define (native screenshots):
+  //   flutter run -t lib/gallery.dart --dart-define=CP_VIEW=tv --dart-define=CP_FOCUS=accept
+  const envView = String.fromEnvironment('CP_VIEW');
+  const envFocus = String.fromEnvironment('CP_FOCUS');
   final p = Uri.base.queryParameters;
-  runApp(GalleryApp(view: p['t'] ?? 'sheet', focus: p['focus']));
+  final view = envView.isNotEmpty ? envView : (p['t'] ?? 'sheet');
+  final focus = envFocus.isNotEmpty ? envFocus : p['focus'];
+  runApp(GalleryApp(view: view, focus: focus));
 }
 
 class GalleryApp extends StatelessWidget {

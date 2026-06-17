@@ -1,80 +1,136 @@
 # cookie_panda
 
-Cookie Panda consent banner for Flutter. Drop-in. Three lines.
+Cookie Panda consent management for Flutter — a drop-in IAB TCF v2.2 + Google
+consent banner. Works on **iOS, Android, and Android TV** from one codebase.
 
-Works on **iOS, Android, and Android TV** out of the box. (tvOS / Roku / Smart TV are separate SDKs.)
+- Spec-valid **TC string** + **Google Additional Consent (AC) string**, encoded
+  **on-device** (verified byte-for-byte against the official `@iabtcf` decoder).
+- Writes the standard **`IABTCF_*` keys** (unprefixed) so Google Mobile Ads,
+  AppLovin, etc. read consent automatically.
+- Native **templates**: mobile bottom sheet, full-screen preferences, and a
+  10-foot **TV** layout with D-pad focus.
+- Monochrome default theme, restyleable from the Cookie Panda designer.
 
 ## Install
 
 ```yaml
 dependencies:
-  cookie_panda: ^0.1.0
+  cookie_panda: ^0.2.0
 ```
 
-## Use
+## Quick start (mobile)
+
+Wrap your app once. That's the whole integration:
 
 ```dart
 import 'package:cookie_panda/cookie_panda.dart';
 
 MaterialApp(
   home: CookiePandaScope(
-    token: 'cp_xxx_your_website_token',
-    apiBaseUrl: 'https://edge.cookiepanda.example.com',
+    token: 'cp_your_app_token',
+    apiBaseUrl: 'https://edge.cookiepanda.app',
+    onChange: (c) => debugPrint('analytics=${c.analytics} ads=${c.advertising}'),
     child: const MyHomePage(),
   ),
 );
 ```
 
-That's the whole integration. The SDK:
+On first launch (or after consent is wiped) the banner overlays your app; an
+already-decided user sees nothing.
 
-1. Detects the device locale (`PlatformDispatcher.instance.locale`).
-2. Checks `shared_preferences` for a stored consent. If present, the banner stays hidden.
-3. Otherwise fetches your remote banner config from `GET /v1/config/{token}`, layers built-in translations (10 languages) and your customer-supplied per-locale overrides, then renders.
-4. On the user's choice: stores categories + IAB TCF keys (`IABTCF_CmpSdkID`, `IABTCF_TCString`, `IABTCF_PurposeConsents`, etc.) in `shared_preferences` so ad SDKs (Google Mobile Ads, AppLovin, AdMob, ...) pick them up, then `POST /v1/consents` to your edge service.
+## Android TV / CTV
+
+Pass `tv: true` to render the 10-foot, remote-navigable layout instead of the
+mobile sheet:
+
+```dart
+CookiePandaScope(
+  token: 'cp_your_app_token',
+  apiBaseUrl: 'https://edge.cookiepanda.app',
+  tv: true,
+  child: const MyTvHome(),
+);
+```
+
+## What it does
+
+1. Fetches your config from `GET /v1/config/{token}?platform=flutter` (banner
+   copy, theme, jurisdiction, CMP id). Falls back to the monochrome default if
+   offline.
+2. In a TCF jurisdiction, fetches the **GVL** + the edge **ATP** list to disclose
+   vendors and Google ad partners.
+3. Renders the template → captures the user's purpose / special-feature /
+   vendor / partner selection.
+4. Builds the **TC string** + **Google AC string** on-device.
+5. Writes the standard **`IABTCF_*` keys** to native storage
+   (`SharedPreferencesAsync` → `NSUserDefaults` / `SharedPreferences`,
+   **unprefixed**), and persists Cookie Panda's own consent record.
+6. `POST /v1/consents` with `app_token`, `tcf_string`, `gac_string`,
+   `categories`, and `source` (`mobile` / `ctv`).
+
+### Keys written (TCF jurisdictions)
+
+`IABTCF_CmpSdkID`, `IABTCF_CmpSdkVersion`, `IABTCF_PolicyVersion`,
+`IABTCF_gdprApplies`, `IABTCF_PublisherCC`, `IABTCF_PurposeOneTreatment`,
+`IABTCF_UseNonStandardStacks`, `IABTCF_TCString`, `IABTCF_AddtlConsent`,
+`IABTCF_PurposeConsents`, `IABTCF_PurposeLegitimateInterests`,
+`IABTCF_SpecialFeaturesOptIns`, `IABTCF_VendorConsents`,
+`IABTCF_VendorLegitimateInterests`.
 
 ## API
 
+`CookiePandaScope`:
+
 | Prop | Type | Default | Notes |
 |------|------|---------|-------|
-| `token` | `String` | required | Website token from the admin. |
-| `apiBaseUrl` | `String` | required | Base URL of the edge service. |
-| `locale` | `String?` | device locale | Force a BCP-47 short code (e.g. `'de'`). |
-| `rememberDecision` | `bool` | `true` | Skip the banner if consent already stored. |
-| `respectGpc` | `bool` | `true` | Reserved for future mobile-GPC standards. |
-| `onChange` | `ValueChanged<ConsentCategories>?` | — | Called whenever the user updates consent. |
+| `child` | `Widget` | required | Your app. |
+| `token` | `String` | required | App token from the Cookie Panda admin. |
+| `apiBaseUrl` | `String` | required | Edge base URL, e.g. `https://edge.cookiepanda.app`. |
+| `tv` | `bool` | `false` | Render the TV (10-foot, D-pad) template. |
+| `rememberDecision` | `bool` | `true` | Skip the banner if consent is already stored. |
+| `onChange` | `ValueChanged<ConsentCategories>?` | — | Fired when the user decides. |
 
-## Layouts
+Read consent later with the same callback, or persisted state via the SDK on
+next launch. The device locale is detected automatically.
 
-The banner layout (`bottom-bar`, `top-bar`, `modal`, `corner`) comes from the **remote config you saved in the Cookie Panda designer**, not from the SDK call site. Change the layout in the admin → next app launch reflects it (cached ~60s at the edge).
+## Theming & templates
 
-## Languages built in
+Theme (colors, logo, copy) and the chosen template come from the **remote config
+you publish in the Cookie Panda designer** — no app rebuild to restyle. The
+default is the monochrome Cookie Panda house style (`#15171C` on white,
+inverted on TV). Templates: `mobile_sheet`, `mobile_fullscreen` (Customize),
+`tv_fullscreen`.
 
-`en`, `de`, `fr`, `es`, `it`, `nl`, `pt`, `pl`, `ja`, `ar`. Anything outside this list falls back to English. Override per-locale from the designer (`copy.translations[locale] = { title: "...", ... }`).
+## Platform support
 
-## Known limitations (v0.1)
+| Platform | Status |
+|----------|--------|
+| iOS | ✅ validated on simulator (keys persist unprefixed) |
+| Android / Android TV | ✅ one codebase, TV layout via `tv: true` |
+| tvOS | Flutter target works; treat as beta |
+| Roku | separate SDK (not Flutter) |
 
-- **`shared_preferences` prefixes keys with `flutter.` on some platforms.** Some ad SDKs that strictly expect unprefixed `IABTCF_*` keys won't see them yet. v0.2 ships a platform-channel writer that uses raw `NSUserDefaults` / `SharedPreferences` to bypass the prefix.
-- **No IFA collection.** `subject_id` is a random UUID per device install. IDFA (iOS) + AAID (Android) detection lands in v0.2.
-- **No ATT / Privacy Sandbox prompt.** Customers handle the system-level prompts; the SDK only handles the cookie/consent banner.
-- **TC string is a stub.** The full client-side encoder (matching `sdks/web/src/tcf/encoder.ts`) is being ported in v0.2.
-- **Single banner only.** A "Customize" view with per-category toggles ships in v0.2.
+## Verify
 
-## Roadmap
+```bash
+flutter test                                   # encoder parity + consent engine + widget flow
+flutter test integration_test/iabtcf_keys_test.dart -d <device>   # on-device IABTCF_* keys
+```
 
-- v0.1 — banner, layouts, i18n (10 langs), shared_preferences storage, edge-go API
-- v0.2 — full TCF v2.2 client encoder + platform-channel IAB key writer (unprefixed) + Customize view + IDFA/AAID
-- v0.3 — IAB GPP (USNAT, USCA, …) for CTV / US apps
-- v0.4 — Per-vendor consent UI (sources from the workspace's vendor pick list)
-- v0.5 — Android TV remote-friendly large-button layout
+## Current limitations
 
-## Local test against your dev stack
+- Mobile Customize shows **purpose groups** (Storage / Ads / Analytics) + special
+  features; a full per-vendor toggle list (like the web SDK) is on the roadmap.
+- TV uses the mobile Customize screen for "Manage options" (a TV-native
+  preferences screen is planned).
+- No IFA (IDFA/AAID) collection or ATT prompt — the app owns the system prompts;
+  the SDK owns consent. `subject_id` is a per-install UUID.
+- Consent-only model (no legitimate-interest claims) → Reject-all is full parity.
 
-If you're running the Cookie Panda OrbStack dev environment:
+## Local dev
 
 ```bash
 cd sdks/flutter/cookie_panda/example
-flutter pub get
-flutter run
+flutter run                                   # points at the OrbStack dev edge
+flutter run -t lib/gallery.dart --dart-define=CP_VIEW=tv   # preview a template
 ```
-
-The example points at `http://edge-go.cookie-panda.orb.local` and uses the seeded `cp_test_token_local` website token.
