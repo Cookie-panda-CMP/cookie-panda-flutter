@@ -30,6 +30,8 @@ import 'src/storage.dart';
 import 'src/types.dart';
 
 export 'src/types.dart' show BannerConfig, BannerLayout, ConsentCategories;
+export 'src/app_config.dart';
+export 'src/templates.dart';
 
 /// Wraps your app's child tree. Detects whether a consent has already been
 /// stored; if not, overlays the banner and posts the user's choice to the
