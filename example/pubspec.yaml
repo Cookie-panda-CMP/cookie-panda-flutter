@@ -11,6 +11,13 @@ dependencies:
     sdk: flutter
   cookie_panda:
     path: ../
+  shared_preferences: ^2.3.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
 
 flutter:
   uses-material-design: true
