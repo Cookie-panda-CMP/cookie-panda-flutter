@@ -74,7 +74,13 @@ class RemoteConfig {
         jurisdiction == 'gdpr' || (country != null && _tcfCountries.contains(country));
 
     return RemoteConfig(
-      banner: AppBannerConfig(theme: theme, copy: bannerCopy),
+      banner: AppBannerConfig(
+        theme: theme,
+        copy: bannerCopy,
+        // Branding is server-controlled; the edge sends false only for a paid,
+        // branding-removed tenant. Defaults true.
+        showPoweredBy: rawBanner['show_powered_by'] as bool? ?? true,
+      ),
       translations: translations,
       cmpId: (json['cmp_id'] as num?)?.toInt() ?? 0,
       cmpVersion: (json['cmp_version'] as num?)?.toInt() ?? 1,
