@@ -21,6 +21,8 @@ import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 
+import 'src/aap/aap_forwarder.dart';
+import 'src/aap/dma_consent.dart';
 import 'src/api.dart';
 import 'src/app_config.dart';
 import 'src/consent.dart';
@@ -34,6 +36,8 @@ export 'src/types.dart' show ConsentCategories;
 export 'src/app_config.dart';
 export 'src/templates.dart';
 export 'src/consent.dart' show TcfSelection, ConsentStrings, buildConsentStrings;
+export 'src/aap/dma_consent.dart' show DmaConsent;
+export 'src/aap/aap_forwarder.dart' show AapAdapter, FunctionAapAdapter, AapForwarder;
 
 enum _Stage { loading, firstSurface, customize, hidden }
 
@@ -62,6 +66,11 @@ class CookiePandaScope extends StatefulWidget {
   /// Called whenever the user updates consent.
   final ValueChanged<ConsentCategories>? onChange;
 
+  /// App Attribution Partner adapters. Each one forwards the user's consent to
+  /// a measurement/attribution SDK (AppsFlyer, Adjust, Singular, Firebase, …)
+  /// on first decision and on every change. See [FunctionAapAdapter].
+  final List<AapAdapter> aapAdapters;
+
   /// Inject an API client (tests).
   final CookiePandaApi? api;
 
@@ -74,6 +83,7 @@ class CookiePandaScope extends StatefulWidget {
     this.rememberDecision = true,
     this.locale,
     this.onChange,
+    this.aapAdapters = const [],
     this.api,
   });
 
@@ -83,6 +93,7 @@ class CookiePandaScope extends StatefulWidget {
 
 class _CookiePandaScopeState extends State<CookiePandaScope> {
   late final CookiePandaApi _api = widget.api ?? CookiePandaApi(baseUrl: widget.apiBaseUrl);
+  late final AapForwarder _aap = AapForwarder(widget.aapAdapters);
   RemoteConfig _remote = const RemoteConfig();
   _Stage _stage = _Stage.loading;
   String _lang = 'EN'; // TC string consentLanguage (uppercase, 2-letter)
@@ -196,6 +207,19 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     }
 
     await CookiePandaStorage.saveConsent(categories);
+
+    // Fan consent out to every registered App Attribution Partner.
+    if (!_aap.isEmpty) {
+      await _aap.forward(DmaConsent.from(
+        advertising: categories.advertising,
+        analytics: categories.analytics,
+        purposes: selection.purposes,
+        gdprApplies: _remote.tcfApplies,
+        tcString: tcString,
+        acString: acString,
+      ));
+    }
+
     final subject = await CookiePandaStorage.getOrCreateSubjectId();
     try {
       await _api.recordConsent(
