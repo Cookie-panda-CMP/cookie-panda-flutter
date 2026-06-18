@@ -11,6 +11,8 @@
   10-foot layout with D-pad focus (`tv: true`).
 - **GVL + ATP fetch** → real vendor consent + populated Google AC string.
 - Monochrome default theme; theme/copy/template come from remote config.
+- **Localization**: banner copy in 10 bundled languages by device locale (or
+  `locale:` override) + customer per-locale overrides + RTL support.
 - `CookiePandaScope` reworked: `tv` flag added; `locale`/`respectGpc` removed
   (locale auto-detected). Posts `gac_string` + `source: mobile/ctv`.
 - Removed the legacy stub banner widget.

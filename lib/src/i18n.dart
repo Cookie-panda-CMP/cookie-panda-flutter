@@ -2,10 +2,12 @@
 ///   sdks/web/src/i18n.ts
 ///   apps/admin-api/app/banner/translations.py
 ///
-/// Each value is a Map<field name, translated string> that overlays a
-/// BannerConfig via `applyTranslation`. Customers can also pass their own
-/// per-locale overrides via `RemoteConfig.translations[locale]`.
+/// Each value is a Map<field name, translated string> applied to the banner
+/// copy via [localizeCopy]. Customers can also pass their own per-locale
+/// overrides via `RemoteConfig.translations[locale]` (which take precedence).
 library;
+
+import 'app_config.dart';
 
 const Map<String, Map<String, String>> defaultTranslations = {
   'en': {
@@ -84,4 +86,32 @@ const Map<String, Map<String, String>> defaultTranslations = {
 String normalizeLocale(String? locale) {
   if (locale == null || locale.isEmpty) return 'en';
   return locale.split(RegExp(r'[-_]')).first.toLowerCase();
+}
+
+/// Locales that render right-to-left.
+const Set<String> rtlLocales = {'ar', 'he', 'fa', 'ur'};
+
+bool isRtl(String? locale) => rtlLocales.contains(normalizeLocale(locale));
+
+/// Localise [base] copy for [locale]: bundled translation first, then the
+/// customer's per-locale overrides from remote config (which win).
+AppBannerCopy localizeCopy(
+  AppBannerCopy base,
+  String? locale,
+  Map<String, Map<String, dynamic>> customerTranslations,
+) {
+  final loc = normalizeLocale(locale);
+  final bundled = defaultTranslations[loc] ?? const {};
+  final custom = customerTranslations[loc] ?? const {};
+  String pick(String key, String fallback) =>
+      (custom[key] as String?) ?? bundled[key] ?? fallback;
+  return AppBannerCopy(
+    title: pick('title', base.title),
+    message: pick('message', base.message),
+    acceptAll: pick('accept_text', base.acceptAll),
+    rejectAll: pick('reject_text', base.rejectAll),
+    customize: pick('settings_text', base.customize),
+    save: (custom['save_text'] as String?) ?? base.save,
+    poweredBy: base.poweredBy,
+  );
 }

@@ -103,4 +103,20 @@ void main() {
     expect(find.text('Save choices'), findsOneWidget);
     expect(find.text('Personalised ads'), findsOneWidget);
   });
+
+  testWidgets('localizes copy to the forced locale', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: CookiePandaScope(
+        token: 'cp_test',
+        apiBaseUrl: 'http://test.local',
+        api: _FakeApi(),
+        locale: 'de',
+        child: const SizedBox.expand(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Alle akzeptieren'), findsOneWidget, reason: 'German accept-all label');
+    expect(find.text('Accept all'), findsNothing);
+  });
 }

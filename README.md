@@ -88,10 +88,18 @@ CookiePandaScope(
 | `apiBaseUrl` | `String` | required | Edge base URL, e.g. `https://edge.cookiepanda.app`. |
 | `tv` | `bool` | `false` | Render the TV (10-foot, D-pad) template. |
 | `rememberDecision` | `bool` | `true` | Skip the banner if consent is already stored. |
+| `locale` | `String?` | device locale | Force a short code, e.g. `'de'`. |
 | `onChange` | `ValueChanged<ConsentCategories>?` | — | Fired when the user decides. |
 
 Read consent later with the same callback, or persisted state via the SDK on
-next launch. The device locale is detected automatically.
+next launch.
+
+## Localization
+
+Banner copy ships in 10 languages (`en de fr es it nl pt pl ja ar`), selected by
+the device locale (or the `locale` override). Customer per-locale overrides from
+the designer take precedence, and RTL locales (e.g. Arabic) render
+right-to-left automatically.
 
 ## Theming & templates
 

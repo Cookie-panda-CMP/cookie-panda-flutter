@@ -24,6 +24,7 @@ import 'package:flutter/material.dart';
 import 'src/api.dart';
 import 'src/app_config.dart';
 import 'src/consent.dart';
+import 'src/i18n.dart';
 import 'src/inapp_keys.dart';
 import 'src/storage.dart';
 import 'src/templates.dart';
@@ -55,6 +56,9 @@ class CookiePandaScope extends StatefulWidget {
   /// Skip the banner if a previous decision is stored. Default: true.
   final bool rememberDecision;
 
+  /// Force a BCP-47 short code (e.g. `'de'`). Defaults to the device locale.
+  final String? locale;
+
   /// Called whenever the user updates consent.
   final ValueChanged<ConsentCategories>? onChange;
 
@@ -68,6 +72,7 @@ class CookiePandaScope extends StatefulWidget {
     required this.apiBaseUrl,
     this.tv = false,
     this.rememberDecision = true,
+    this.locale,
     this.onChange,
     this.api,
   });
@@ -80,7 +85,9 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
   late final CookiePandaApi _api = widget.api ?? CookiePandaApi(baseUrl: widget.apiBaseUrl);
   RemoteConfig _remote = const RemoteConfig();
   _Stage _stage = _Stage.loading;
-  String _lang = 'EN';
+  String _lang = 'EN'; // TC string consentLanguage (uppercase, 2-letter)
+  String _localeStr = 'en'; // for copy localization + text direction
+  AppBannerCopy _copy = const AppBannerCopy();
 
   // Disclosed sets, fetched in TCF jurisdictions to populate the TC vendor
   // section + the real Google AC string.
@@ -107,7 +114,9 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     } catch (_) {
       _remote = const RemoteConfig();
     }
-    _lang = _detectLang();
+    _localeStr = _detectLocale();
+    _lang = normalizeLocale(_localeStr).toUpperCase();
+    _copy = localizeCopy(_remote.banner.copy, _localeStr, _remote.translations);
     if (_remote.tcfApplies) await _loadDisclosed();
     if (mounted) setState(() => _stage = _Stage.firstSurface);
   }
@@ -129,20 +138,21 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     }
   }
 
-  String _detectLang() {
+  String _detectLocale() {
+    if (widget.locale != null && widget.locale!.isNotEmpty) return widget.locale!;
     try {
-      return PlatformDispatcher.instance.locale.languageCode.toUpperCase();
+      return PlatformDispatcher.instance.locale.languageCode;
     } catch (_) {
-      return 'EN';
+      return 'en';
     }
   }
 
-  AppBannerConfig get _config => widget.tv
-      ? _remote.banner.copyWith(
-          template: ConsentTemplate.tvFullscreen,
-          tv: const TvSettings(enabled: true),
-        )
-      : _remote.banner;
+  AppBannerConfig get _config {
+    final base = _remote.banner.copyWith(copy: _copy);
+    return widget.tv
+        ? base.copyWith(template: ConsentTemplate.tvFullscreen, tv: const TvSettings(enabled: true))
+        : base;
+  }
 
   ConsentCategories _categoriesFor(Set<int> purposes) {
     bool any(List<int> ids) => ids.any(purposes.contains);
@@ -274,7 +284,13 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     return Stack(
       children: [
         widget.child,
-        if (showBanner) Positioned.fill(child: _overlay()),
+        if (showBanner)
+          Positioned.fill(
+            child: Directionality(
+              textDirection: isRtl(_localeStr) ? TextDirection.rtl : TextDirection.ltr,
+              child: _overlay(),
+            ),
+          ),
       ],
     );
   }
