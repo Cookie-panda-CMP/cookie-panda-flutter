@@ -18,7 +18,8 @@ class _Logo extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(size / 3.5)),
+      decoration: BoxDecoration(
+          color: bg, borderRadius: BorderRadius.circular(size / 3.5)),
       child: Icon(Icons.cookie_outlined, size: size * 0.62, color: fg),
     );
   }
@@ -44,66 +45,88 @@ class MobileSheetTemplate extends StatelessWidget {
     final t = config.theme;
     final c = config.copy;
     final radius = Radius.circular(t.cornerRadius + 6);
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: Container(
-        width: double.infinity,
-        decoration: BoxDecoration(
-          color: t.surface,
-          borderRadius: BorderRadius.only(topLeft: radius, topRight: radius),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    if (config.showLogo) ...[
-                      _Logo(bg: t.primary, fg: t.primaryText),
-                      const SizedBox(width: 10),
+    // Material ancestor is required: without it, Text falls back to the
+    // framework's debug DefaultTextStyle (yellow underline + monospace).
+    return Material(
+      type: MaterialType.transparency,
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: Container(
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: t.surface,
+            borderRadius: BorderRadius.only(topLeft: radius, topRight: radius),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      if (config.showLogo) ...[
+                        _Logo(bg: t.primary, fg: t.primaryText),
+                        const SizedBox(width: 10),
+                      ],
+                      Expanded(
+                        child: Text(c.title,
+                            style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                color: t.text)),
+                      ),
                     ],
-                    Expanded(
-                      child: Text(c.title,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(c.message,
+                      style: TextStyle(
+                          fontSize: 13,
+                          height: 1.45,
+                          color: t.text.withValues(alpha: 0.7))),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: onAcceptAll,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: t.primary,
+                      foregroundColor: t.primaryText,
+                      minimumSize: const Size.fromHeight(46),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(t.cornerRadius)),
+                    ),
+                    child: Text(c.acceptAll,
+                        style: const TextStyle(fontWeight: FontWeight.w500)),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      if (config.showRejectAll)
+                        Expanded(
+                            child: _OutlineButton(
+                                t: t,
+                                label: c.rejectAll,
+                                onPressed: onRejectAll)),
+                      if (config.showRejectAll) const SizedBox(width: 8),
+                      Expanded(
+                          child: _OutlineButton(
+                              t: t,
+                              label: c.customize,
+                              onPressed: onCustomize)),
+                    ],
+                  ),
+                  if (config.showPoweredBy) ...[
+                    const SizedBox(height: 10),
+                    Center(
+                      child: Text(c.poweredBy,
                           style: TextStyle(
-                              fontSize: 16, fontWeight: FontWeight.w600, color: t.text)),
+                              fontSize: 11,
+                              color: t.text.withValues(alpha: 0.4))),
                     ),
                   ],
-                ),
-                const SizedBox(height: 8),
-                Text(c.message,
-                    style: TextStyle(fontSize: 13, height: 1.45, color: t.text.withValues(alpha: 0.7))),
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: onAcceptAll,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: t.primary,
-                    foregroundColor: t.primaryText,
-                    minimumSize: const Size.fromHeight(46),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(t.cornerRadius)),
-                  ),
-                  child: Text(c.acceptAll, style: const TextStyle(fontWeight: FontWeight.w500)),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    if (config.showRejectAll)
-                      Expanded(child: _OutlineButton(t: t, label: c.rejectAll, onPressed: onRejectAll)),
-                    if (config.showRejectAll) const SizedBox(width: 8),
-                    Expanded(child: _OutlineButton(t: t, label: c.customize, onPressed: onCustomize)),
-                  ],
-                ),
-                if (config.showPoweredBy) ...[
-                  const SizedBox(height: 10),
-                  Center(
-                    child: Text(c.poweredBy,
-                        style: TextStyle(fontSize: 11, color: t.text.withValues(alpha: 0.4))),
-                  ),
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -116,7 +139,8 @@ class _OutlineButton extends StatelessWidget {
   final AppBannerTheme t;
   final String label;
   final VoidCallback onPressed;
-  const _OutlineButton({required this.t, required this.label, required this.onPressed});
+  const _OutlineButton(
+      {required this.t, required this.label, required this.onPressed});
 
   @override
   Widget build(BuildContext context) {
@@ -126,7 +150,8 @@ class _OutlineButton extends StatelessWidget {
         foregroundColor: t.text,
         minimumSize: const Size.fromHeight(44),
         side: BorderSide(color: t.border),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(t.cornerRadius)),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(t.cornerRadius)),
       ),
       child: Text(label, style: const TextStyle(fontWeight: FontWeight.w500)),
     );
@@ -140,7 +165,8 @@ class MobileCustomizeTemplate extends StatefulWidget {
   final List<ConsentGroup> specialFeatures;
   final int vendorCount;
   final int partnerCount;
-  final void Function(Map<String, bool> groupState, Map<String, bool> sfState) onSave;
+  final void Function(Map<String, bool> groupState, Map<String, bool> sfState)
+      onSave;
   final VoidCallback onAcceptAll;
 
   const MobileCustomizeTemplate({
@@ -155,7 +181,8 @@ class MobileCustomizeTemplate extends StatefulWidget {
   });
 
   @override
-  State<MobileCustomizeTemplate> createState() => _MobileCustomizeTemplateState();
+  State<MobileCustomizeTemplate> createState() =>
+      _MobileCustomizeTemplateState();
 }
 
 class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
@@ -184,7 +211,10 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
                     const SizedBox(width: 10),
                   ],
                   Text('Privacy preferences',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: t.text)),
+                      style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: t.text)),
                 ],
               ),
             ),
@@ -193,7 +223,8 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
                 children: [
-                  for (final g in widget.groups) _row(t, g.name, g.detail, _groups, g.name),
+                  for (final g in widget.groups)
+                    _row(t, g.name, g.detail, _groups, g.name),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(0, 14, 0, 2),
                     child: Text('SPECIAL FEATURES · OFF BY DEFAULT',
@@ -203,7 +234,8 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
                             letterSpacing: 0.5,
                             color: t.text.withValues(alpha: 0.45))),
                   ),
-                  for (final g in widget.specialFeatures) _row(t, g.name, g.detail, _sf, g.name),
+                  for (final g in widget.specialFeatures)
+                    _row(t, g.name, g.detail, _sf, g.name),
                   Padding(
                     padding: const EdgeInsets.only(top: 14),
                     child: Wrap(
@@ -237,10 +269,12 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
                         backgroundColor: t.primary,
                         foregroundColor: t.primaryText,
                         minimumSize: const Size.fromHeight(44),
-                        shape:
-                            RoundedRectangleBorder(borderRadius: BorderRadius.circular(t.cornerRadius)),
+                        shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(t.cornerRadius)),
                       ),
-                      child: Text(c.acceptAll, style: const TextStyle(fontWeight: FontWeight.w500)),
+                      child: Text(c.acceptAll,
+                          style: const TextStyle(fontWeight: FontWeight.w500)),
                     ),
                   ),
                 ],
@@ -252,7 +286,8 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
     );
   }
 
-  Widget _row(AppBannerTheme t, String name, String detail, Map<String, bool> state, String key) {
+  Widget _row(AppBannerTheme t, String name, String detail,
+      Map<String, bool> state, String key) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -261,9 +296,15 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(name, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: t.text)),
+                Text(name,
+                    style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: t.text)),
                 const SizedBox(height: 2),
-                Text(detail, style: TextStyle(fontSize: 11, color: t.text.withValues(alpha: 0.5))),
+                Text(detail,
+                    style: TextStyle(
+                        fontSize: 11, color: t.text.withValues(alpha: 0.5))),
               ],
             ),
           ),
@@ -323,7 +364,9 @@ class TvConsentTemplate extends StatelessWidget {
                 _Logo(bg: t.textDark, fg: t.surfaceDark, size: 30),
                 const SizedBox(width: 12),
                 Text('Cookie Panda',
-                    style: TextStyle(fontSize: 14, color: t.textDark.withValues(alpha: 0.8))),
+                    style: TextStyle(
+                        fontSize: 14,
+                        color: t.textDark.withValues(alpha: 0.8))),
               ],
             ),
             const Spacer(),
@@ -333,12 +376,18 @@ class TvConsentTemplate extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(c.title,
-                      style: TextStyle(fontSize: 30, fontWeight: FontWeight.w600, color: t.textDark)),
+                      style: TextStyle(
+                          fontSize: 30,
+                          fontWeight: FontWeight.w600,
+                          color: t.textDark)),
                   const SizedBox(height: 12),
                   Text(
                     'We and our partners use cookies to personalise content and ads. '
                     'Use your remote to choose how your data is used.',
-                    style: TextStyle(fontSize: 15, height: 1.5, color: t.textDark.withValues(alpha: 0.7)),
+                    style: TextStyle(
+                        fontSize: 15,
+                        height: 1.5,
+                        color: t.textDark.withValues(alpha: 0.7)),
                   ),
                 ],
               ),
@@ -376,10 +425,13 @@ class TvConsentTemplate extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.settings_remote, size: 16, color: t.textDark.withValues(alpha: 0.45)),
+                    Icon(Icons.settings_remote,
+                        size: 16, color: t.textDark.withValues(alpha: 0.45)),
                     const SizedBox(width: 6),
                     Text('Navigate with your remote',
-                        style: TextStyle(fontSize: 12, color: t.textDark.withValues(alpha: 0.45))),
+                        style: TextStyle(
+                            fontSize: 12,
+                            color: t.textDark.withValues(alpha: 0.45))),
                   ],
                 ),
               ),
@@ -443,7 +495,8 @@ class _TvButtonState extends State<_TvButton> {
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w500,
-              color: filled ? t.surfaceDark : t.textDark.withValues(alpha: 0.85),
+              color:
+                  filled ? t.surfaceDark : t.textDark.withValues(alpha: 0.85),
             ),
           ),
         ),
