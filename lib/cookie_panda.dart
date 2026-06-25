@@ -74,6 +74,18 @@ class CookiePandaScope extends StatefulWidget {
   /// Inject an API client (tests).
   final CookiePandaApi? api;
 
+  /// Age-assurance auto-flag (COPPA / AB-1394). When the host already knows the
+  /// user's age (e.g. a streaming profile), pass it here — under [coppaMinAge]
+  /// the SDK locks consent to necessary-only and shows no banner. Change this
+  /// prop on a profile switch to re-apply live (the native `setAge` equivalent).
+  final int? knownAge;
+
+  /// Shortcut for an age below the minimum — treat the user as a child.
+  final bool knownChild;
+
+  /// Age threshold for child mode. Default 13 (US COPPA); 16 for GDPR Art. 8.
+  final int coppaMinAge;
+
   const CookiePandaScope({
     super.key,
     required this.child,
@@ -85,6 +97,9 @@ class CookiePandaScope extends StatefulWidget {
     this.onChange,
     this.aapAdapters = const [],
     this.api,
+    this.knownAge,
+    this.knownChild = false,
+    this.coppaMinAge = 13,
   });
 
   @override
@@ -112,8 +127,26 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     _bootstrap();
   }
 
+  @override
+  void didUpdateWidget(covariant CookiePandaScope old) {
+    super.didUpdateWidget(old);
+    // Profile switch → re-apply the age outcome live (the `setAge` equivalent).
+    if (old.knownAge != widget.knownAge ||
+        old.knownChild != widget.knownChild ||
+        old.coppaMinAge != widget.coppaMinAge) {
+      _bootstrap();
+    }
+  }
+
+  /// Auto-flag: host-provided age below the COPPA threshold.
+  bool get _isKnownChild =>
+      widget.knownChild || (widget.knownAge != null && widget.knownAge! < widget.coppaMinAge);
+
   Future<void> _bootstrap() async {
-    if (widget.rememberDecision) {
+    final knownChild = _isKnownChild;
+    // Adults with a stored decision skip to hidden. A known child is always
+    // re-evaluated — a kid profile must lock down even after a prior decision.
+    if (!knownChild && widget.rememberDecision) {
       final stored = await CookiePandaStorage.loadConsent();
       if (stored != null) {
         if (mounted) setState(() => _stage = _Stage.hidden);
@@ -129,6 +162,11 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     _lang = normalizeLocale(_localeStr).toUpperCase();
     _copy = localizeCopy(_remote.banner.copy, _localeStr, _remote.translations);
     if (_remote.tcfApplies) await _loadDisclosed();
+    if (knownChild) {
+      // Auto-pass: child → lock everything to necessary-only, show no banner.
+      await _commit(TcfSelection.rejectAll());
+      return;
+    }
     if (mounted) setState(() => _stage = _Stage.firstSurface);
   }
 
