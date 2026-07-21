@@ -48,7 +48,7 @@ Map<String, Object> buildIabTcfKeys({
   return <String, Object>{
     'IABTCF_CmpSdkID': cmpId,
     'IABTCF_CmpSdkVersion': cmpVersion,
-    'IABTCF_PolicyVersion': 4,
+    'IABTCF_PolicyVersion': 5,
     'IABTCF_gdprApplies': gdprApplies ? 1 : 0,
     'IABTCF_PublisherCC': publisherCC,
     'IABTCF_PurposeOneTreatment': purposeOneTreatment ? 1 : 0,

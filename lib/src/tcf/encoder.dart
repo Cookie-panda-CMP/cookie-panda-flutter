@@ -15,7 +15,7 @@ class TcfInput {
   final String consentLanguage; // 2-letter ISO 639-1, uppercase
   final String publisherCountryCode; // 2-letter ISO 3166-1, uppercase
   final int vendorListVersion;
-  final int tcfPolicyVersion; // 4 for TCF v2.2
+  final int tcfPolicyVersion; // 5 for TCF v2.3 (4 = legacy v2.2)
   final bool isServiceSpecific;
   final Set<int> purposeConsents;
   final Set<int> purposeLITransparency;
@@ -34,7 +34,7 @@ class TcfInput {
     required this.consentLanguage,
     required this.publisherCountryCode,
     required this.vendorListVersion,
-    this.tcfPolicyVersion = 4,
+    this.tcfPolicyVersion = 5,
     this.isServiceSpecific = true,
     this.purposeConsents = const {},
     this.purposeLITransparency = const {},

@@ -1,6 +1,6 @@
 name: cookie_panda
 description: Cookie Panda consent banner SDK for Flutter (iOS, Android, Android TV). Drop-in consent flow with IAB TCF v2.2 storage.
-version: 0.3.0
+version: 0.3.1
 homepage: https://github.com/IntegratedUnits/cookie-panda
 repository: https://github.com/IntegratedUnits/cookie-panda
 
