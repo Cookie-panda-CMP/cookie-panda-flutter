@@ -6,6 +6,7 @@ library;
 import 'package:flutter/material.dart';
 
 import 'app_config.dart';
+import 'gvl_atp.dart';
 
 class _Logo extends StatelessWidget {
   final Color bg;
@@ -165,6 +166,11 @@ class MobileCustomizeTemplate extends StatefulWidget {
   final List<ConsentGroup> specialFeatures;
   final int vendorCount;
   final int partnerCount;
+
+  /// Disclosed GVL vendors. Drives the per-purpose legal-basis counts (TCF v2.2
+  /// policy check #25) and the expandable vendor disclosure list
+  /// (#17/#24/#27/#28). Empty until the GVL lands.
+  final List<GvlVendor> vendors;
   final void Function(Map<String, bool> groupState, Map<String, bool> sfState)
       onSave;
   final VoidCallback onAcceptAll;
@@ -176,8 +182,9 @@ class MobileCustomizeTemplate extends StatefulWidget {
     required this.specialFeatures,
     required this.onSave,
     required this.onAcceptAll,
-    this.vendorCount = 812,
-    this.partnerCount = 703,
+    this.vendors = const [],
+    this.vendorCount = 0,
+    this.partnerCount = 0,
   });
 
   @override
@@ -192,6 +199,27 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
   late final Map<String, bool> _sf = {
     for (final g in widget.specialFeatures) g.name: g.defaultOn,
   };
+  bool _vendorsOpen = false;
+
+  /// TCF v2.2 policy check #30 — the CMP must disclose its own storage.
+  static const String storageDisclosure =
+      "Cookie Panda stores your consent choices in this device's storage for up "
+      'to 12 months (not refreshed without a new choice), so your decision is '
+      'remembered in this app.';
+
+  /// TCF v2.2 policy check #25 — how many disclosed vendors seek consent for
+  /// this group's purposes and how many rely on legitimate interest. Empty
+  /// until the GVL lands, so a loading screen never claims "0 vendors".
+  String _counts(ConsentGroup g) {
+    if (widget.vendors.isEmpty) return '';
+    final ids = g.purposeIds.toSet();
+    final consent =
+        widget.vendors.where((v) => v.purposes.any(ids.contains)).length;
+    final li =
+        widget.vendors.where((v) => v.legIntPurposes.any(ids.contains)).length;
+    final s = '$consent vendor${consent == 1 ? '' : 's'} seek consent';
+    return li > 0 ? '$s, $li rely on legitimate interest' : s;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -224,7 +252,8 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
                 children: [
                   for (final g in widget.groups)
-                    _row(t, g.name, g.detail, _groups, g.name),
+                    _row(t, g.name, g.detail, _groups, g.name,
+                        counts: _counts(g)),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(0, 14, 0, 2),
                     child: Text('SPECIAL FEATURES · OFF BY DEFAULT',
@@ -241,15 +270,32 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
                     child: Wrap(
                       spacing: 16,
                       children: [
-                        _link('Vendors (${widget.vendorCount})', t),
+                        _link('Vendors (${widget.vendorCount})', t,
+                            onTap: widget.vendors.isEmpty
+                                ? null
+                                : () => setState(
+                                    () => _vendorsOpen = !_vendorsOpen)),
                         _link('Google partners (${widget.partnerCount})', t),
                       ],
                     ),
                   ),
+                  // TCF v2.2 vendor disclosures (#17/#24/#27/#28): legal bases,
+                  // device-storage duration, retention, data categories.
+                  if (_vendorsOpen)
+                    for (final v in widget.vendors) _vendorRow(t, v),
                 ],
               ),
             ),
             Divider(height: 1, color: t.border),
+            // TCF v2.2: disclose the CMP's own signal storage (#30).
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: Text(storageDisclosure,
+                  style: TextStyle(
+                      fontSize: 11,
+                      height: 1.35,
+                      color: t.text.withValues(alpha: 0.5))),
+            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
               child: Row(
@@ -286,8 +332,36 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
     );
   }
 
+  /// A read-only vendor disclosure row. Vendor-level consent on Flutter follows
+  /// the purpose groups (see `_fromGroups`), so this list discloses rather than
+  /// toggles — but every field the TCF requires is on screen.
+  Widget _vendorRow(AppBannerTheme t, GvlVendor v) {
+    final meta = v.disclosure;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(v.name,
+              style: TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.w500, color: t.text)),
+          if (meta.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(meta,
+                  style: TextStyle(
+                      fontSize: 11,
+                      height: 1.35,
+                      color: t.text.withValues(alpha: 0.5))),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _row(AppBannerTheme t, String name, String detail,
-      Map<String, bool> state, String key) {
+      Map<String, bool> state, String key,
+      {String counts = ''}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -305,6 +379,11 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
                 Text(detail,
                     style: TextStyle(
                         fontSize: 11, color: t.text.withValues(alpha: 0.5))),
+                // Per-purpose legal-basis counts (TCF v2.2 check #25).
+                if (counts.isNotEmpty)
+                  Text(counts,
+                      style: TextStyle(
+                          fontSize: 11, color: t.text.withValues(alpha: 0.5))),
               ],
             ),
           ),
@@ -319,8 +398,8 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
     );
   }
 
-  Widget _link(String label, AppBannerTheme t) {
-    return Text(
+  Widget _link(String label, AppBannerTheme t, {VoidCallback? onTap}) {
+    final text = Text(
       label,
       style: TextStyle(
         fontSize: 12,
@@ -329,6 +408,8 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
         decoration: TextDecoration.underline,
       ),
     );
+    if (onTap == null) return text;
+    return GestureDetector(onTap: onTap, child: text);
   }
 }
 

@@ -26,6 +26,7 @@ import 'src/aap/dma_consent.dart';
 import 'src/api.dart';
 import 'src/app_config.dart';
 import 'src/consent.dart';
+import 'src/gvl_atp.dart';
 import 'src/i18n.dart';
 import 'src/inapp_keys.dart';
 import 'src/storage.dart';
@@ -34,6 +35,7 @@ import 'src/types.dart';
 
 export 'src/types.dart' show ConsentCategories;
 export 'src/app_config.dart';
+export 'src/gvl_atp.dart' show Gvl, GvlVendor;
 export 'src/templates.dart';
 export 'src/consent.dart' show TcfSelection, ConsentStrings, buildConsentStrings;
 export 'src/aap/dma_consent.dart' show DmaConsent;
@@ -118,6 +120,7 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
   // Disclosed sets, fetched in TCF jurisdictions to populate the TC vendor
   // section + the real Google AC string.
   Set<int> _allVendors = const {};
+  List<GvlVendor> _vendorRecords = const [];
   Set<int> _allAtp = const {};
   int _gvlVersion = 0;
 
@@ -176,6 +179,7 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     try {
       final gvl = await _api.fetchGvl(gvlUrl: _remote.gvlUrl);
       _allVendors = gvl.vendorIds;
+      _vendorRecords = gvl.vendors;
       _gvlVersion = gvl.version;
     } catch (_) {
       /* GVL unavailable — TC string still valid, vendor section empty */
@@ -315,6 +319,10 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
         config: _config,
         groups: defaultConsentGroups,
         specialFeatures: defaultSpecialFeatures,
+        // Real disclosed counts + records — never a hardcoded figure.
+        vendors: _vendorRecords,
+        vendorCount: _allVendors.length,
+        partnerCount: _allAtp.length,
         onAcceptAll: () => _commit(_acceptAll()),
         onSave: (g, sf) => _commit(_fromGroups(g, sf)),
       );

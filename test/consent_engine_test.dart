@@ -1,6 +1,7 @@
 // Consent engine: selection → strings, and IABTCF_* key map.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:cookie_panda/src/app_config.dart';
 import 'package:cookie_panda/src/consent.dart';
 import 'package:cookie_panda/src/inapp_keys.dart';
 
@@ -86,6 +87,18 @@ void main() {
       );
       expect(k['IABTCF_PurposeConsents'], '000000000000000000000000');
       expect(k['IABTCF_VendorConsents'], '');
+    });
+  });
+
+  // TCF v2.2 policy (IAB validator check #21) + GDPR: no pre-ticked consent.
+  group('customize defaults', () {
+    test('every consent group and special feature starts OFF', () {
+      for (final g in defaultConsentGroups) {
+        expect(g.defaultOn, isFalse, reason: '${g.name} must not be pre-ticked');
+      }
+      for (final g in defaultSpecialFeatures) {
+        expect(g.defaultOn, isFalse, reason: '${g.name} must not be pre-ticked');
+      }
     });
   });
 }

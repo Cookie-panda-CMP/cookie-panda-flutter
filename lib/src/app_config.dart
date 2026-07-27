@@ -114,7 +114,11 @@ class AppBannerConfig {
 
 /// A row in the Customize screen. On mobile we present the IAB purposes as a
 /// few human-readable groups (the underlying purpose ids are tracked for the
-/// TC string); special features are listed separately and default off.
+/// TC string); special features are listed separately.
+///
+/// [defaultOn] is `false` for everything: TCF v2.2 policy (IAB validator check
+/// #21) forbids pre-ticked consent, and a pre-ticked box is not valid consent
+/// under the GDPR either (CJEU, Planet49). Only "Accept all" turns rows on.
 @immutable
 class ConsentGroup {
   final String name;
@@ -126,11 +130,12 @@ class ConsentGroup {
     required this.name,
     required this.detail,
     required this.purposeIds,
-    this.defaultOn = true,
+    this.defaultOn = false,
   });
 }
 
-/// Default mobile grouping, matching the approved mockups.
+/// Default mobile grouping, matching the approved mockups. All three are
+/// consent-based, so all three start OFF (see [ConsentGroup.defaultOn]).
 const List<ConsentGroup> defaultConsentGroups = [
   ConsentGroup(name: 'Store & access info', detail: 'Purpose 1', purposeIds: [1]),
   ConsentGroup(

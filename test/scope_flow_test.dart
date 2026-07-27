@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cookie_panda/cookie_panda.dart';
 import 'package:cookie_panda/src/api.dart';
-import 'package:cookie_panda/src/gvl_atp.dart';
 
 class _FakeApi extends CookiePandaApi {
   bool recorded = false;
