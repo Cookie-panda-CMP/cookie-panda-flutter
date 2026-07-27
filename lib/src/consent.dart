@@ -46,6 +46,13 @@ class ConsentStrings {
   const ConsentStrings({required this.tcString, required this.acString});
 }
 
+/// Today at midnight UTC — TCF v2.2 requires imprecise Created/LastUpdated
+/// (a precise timestamp could fingerprint the user; IAB validator check #11).
+DateTime _tcfDay() {
+  final now = DateTime.now().toUtc();
+  return DateTime.utc(now.year, now.month, now.day);
+}
+
 /// Build the TC + AC strings for a selection. [disclosedVendors] / [disclosedAc]
 /// are the full sets shown to the visitor (default to the consented sets).
 ConsentStrings buildConsentStrings({
@@ -73,8 +80,10 @@ ConsentStrings buildConsentStrings({
     specialFeatureOptIns: selection.specialFeatures,
     vendorConsents: selection.vendors,
     disclosedVendors: disclosedV,
-    created: created,
-    lastUpdated: created,
+    // TCF v2.2 policy: default Created/LastUpdated to the (imprecise) day so
+    // a fresh consent can't fingerprint the user.
+    created: created ?? _tcfDay(),
+    lastUpdated: created ?? _tcfDay(),
   ));
 
   final ac = encodeAcString(selection.acProviders, disclosedA);
