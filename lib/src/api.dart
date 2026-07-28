@@ -12,20 +12,55 @@ import 'gvl_atp.dart';
 // EU/EEA + UK + Switzerland — where the IAB TCF applies (mirrors the web SDK's
 // jurisdiction resolver, condensed).
 const Set<String> _tcfCountries = {
-  'AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GB', 'GR',
-  'HR', 'HU', 'IE', 'IS', 'IT', 'LI', 'LT', 'LU', 'LV', 'MT', 'NL', 'NO', 'PL',
-  'PT', 'RO', 'SE', 'SI', 'SK', 'CH', 'UK',
+  'AT',
+  'BE',
+  'BG',
+  'CY',
+  'CZ',
+  'DE',
+  'DK',
+  'EE',
+  'ES',
+  'FI',
+  'FR',
+  'GB',
+  'GR',
+  'HR',
+  'HU',
+  'IE',
+  'IS',
+  'IT',
+  'LI',
+  'LT',
+  'LU',
+  'LV',
+  'MT',
+  'NL',
+  'NO',
+  'PL',
+  'PT',
+  'RO',
+  'SE',
+  'SI',
+  'SK',
+  'CH',
+  'UK',
 };
 
 class RemoteConfig {
   final AppBannerConfig banner;
-  final Map<String, Map<String, dynamic>> translations; // locale → copy overrides
+  final Map<String, Map<String, dynamic>>
+      translations; // locale → copy overrides
   final int cmpId;
   final int cmpVersion;
   final int vendorListVersion;
   final String? country;
   final bool tcfApplies;
   final String? gvlUrl;
+
+  /// consent-li mode (compliance.tcf_mode == "consent-li"): surface LI object
+  /// controls and emit PurposesLITransparency + VendorLegitimateInterest.
+  final bool liMode;
 
   const RemoteConfig({
     this.banner = const AppBannerConfig(),
@@ -36,13 +71,18 @@ class RemoteConfig {
     this.country,
     this.tcfApplies = true,
     this.gvlUrl,
+    this.liMode = false,
   });
 
   factory RemoteConfig.fromJson(Map<String, dynamic> json) {
-    final rawBanner = (json['banner'] as Map?)?.cast<String, dynamic>() ?? const {};
-    final colors = (rawBanner['colors'] as Map?)?.cast<String, dynamic>() ?? const {};
-    final copy = (rawBanner['copy'] as Map?)?.cast<String, dynamic>() ?? const {};
-    final compliance = (json['compliance'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final rawBanner =
+        (json['banner'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final colors =
+        (rawBanner['colors'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final copy =
+        (rawBanner['copy'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final compliance =
+        (json['compliance'] as Map?)?.cast<String, dynamic>() ?? const {};
 
     final theme = AppBannerTheme(
       primary: _hex(colors['primary'], const Color(0xFF15171C)),
@@ -54,13 +94,16 @@ class RemoteConfig {
     final bannerCopy = AppBannerCopy(
       title: copy['title'] as String? ?? const AppBannerCopy().title,
       message: copy['message'] as String? ?? const AppBannerCopy().message,
-      acceptAll: copy['accept_text'] as String? ?? const AppBannerCopy().acceptAll,
-      rejectAll: copy['reject_text'] as String? ?? const AppBannerCopy().rejectAll,
-      customize: copy['settings_text'] as String? ?? const AppBannerCopy().customize,
+      acceptAll:
+          copy['accept_text'] as String? ?? const AppBannerCopy().acceptAll,
+      rejectAll:
+          copy['reject_text'] as String? ?? const AppBannerCopy().rejectAll,
+      customize:
+          copy['settings_text'] as String? ?? const AppBannerCopy().customize,
       save: copy['save_text'] as String? ?? const AppBannerCopy().save,
       vendors: copy['vendors_text'] as String? ?? const AppBannerCopy().vendors,
-      privacyChoices:
-          copy['privacy_text'] as String? ?? const AppBannerCopy().privacyChoices,
+      privacyChoices: copy['privacy_text'] as String? ??
+          const AppBannerCopy().privacyChoices,
     );
 
     final translations = <String, Map<String, dynamic>>{};
@@ -73,8 +116,8 @@ class RemoteConfig {
 
     final country = (json['country'] as String?)?.toUpperCase();
     final jurisdiction = compliance['jurisdiction'] as String?;
-    final tcfApplies =
-        jurisdiction == 'gdpr' || (country != null && _tcfCountries.contains(country));
+    final tcfApplies = jurisdiction == 'gdpr' ||
+        (country != null && _tcfCountries.contains(country));
 
     return RemoteConfig(
       banner: AppBannerConfig(
@@ -97,6 +140,7 @@ class RemoteConfig {
       country: country,
       tcfApplies: tcfApplies,
       gvlUrl: compliance['gvl_url'] as String?,
+      liMode: compliance['tcf_mode'] == 'consent-li',
     );
   }
 }
@@ -113,10 +157,13 @@ class CookiePandaApi {
   final String baseUrl;
   final http.Client _http;
 
-  CookiePandaApi({required this.baseUrl, http.Client? client}) : _http = client ?? http.Client();
+  CookiePandaApi({required this.baseUrl, http.Client? client})
+      : _http = client ?? http.Client();
 
-  Future<RemoteConfig> fetchConfig(String token, {String platform = 'flutter'}) async {
-    final uri = Uri.parse('$baseUrl/v1/config/${Uri.encodeComponent(token)}?platform=$platform');
+  Future<RemoteConfig> fetchConfig(String token,
+      {String platform = 'flutter'}) async {
+    final uri = Uri.parse(
+        '$baseUrl/v1/config/${Uri.encodeComponent(token)}?platform=$platform');
     final res = await _http.get(uri).timeout(const Duration(seconds: 8));
     if (res.statusCode != 200) {
       throw Exception('config fetch failed (${res.statusCode})');
@@ -126,9 +173,11 @@ class CookiePandaApi {
 
   /// Fetch the Global Vendor List (from [gvlUrl] or the IAB default).
   Future<Gvl> fetchGvl({String? gvlUrl}) async {
-    final uri = Uri.parse(gvlUrl != null && gvlUrl.isNotEmpty ? gvlUrl : defaultGvlUrl);
+    final uri =
+        Uri.parse(gvlUrl != null && gvlUrl.isNotEmpty ? gvlUrl : defaultGvlUrl);
     final res = await _http.get(uri).timeout(const Duration(seconds: 12));
-    if (res.statusCode != 200) throw Exception('gvl fetch failed (${res.statusCode})');
+    if (res.statusCode != 200)
+      throw Exception('gvl fetch failed (${res.statusCode})');
     return parseGvl(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
@@ -136,7 +185,8 @@ class CookiePandaApi {
   Future<Set<int>> fetchAtp() async {
     final uri = Uri.parse('$baseUrl/v1/ac-providers.json');
     final res = await _http.get(uri).timeout(const Duration(seconds: 12));
-    if (res.statusCode != 200) throw Exception('atp fetch failed (${res.statusCode})');
+    if (res.statusCode != 200)
+      throw Exception('atp fetch failed (${res.statusCode})');
     return parseAtp(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
@@ -162,10 +212,11 @@ class CookiePandaApi {
       if (gppString != null && gppString.isNotEmpty) 'gpp_string': gppString,
       if (gppSid.isNotEmpty) 'gpp_sid': gppSid,
       if (userAgent != null) 'user_agent': userAgent,
-      'idempotency_key': '$subjectId:${DateTime.now().toUtc().toIso8601String()}',
+      'idempotency_key':
+          '$subjectId:${DateTime.now().toUtc().toIso8601String()}',
     });
-    await _http
-        .post(uri, body: body, headers: const {'content-type': 'application/json'})
-        .timeout(const Duration(seconds: 10));
+    await _http.post(uri, body: body, headers: const {
+      'content-type': 'application/json'
+    }).timeout(const Duration(seconds: 10));
   }
 }

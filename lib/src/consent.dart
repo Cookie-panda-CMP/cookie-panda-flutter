@@ -13,29 +13,43 @@ class TcfSelection {
   final Set<int> specialFeatures; // special features (opt-in)
   final Set<int> vendors; // GVL vendor ids
   final Set<int> acProviders; // Google AC provider ids
+  /// LI-eligible purposes the user did NOT object to (opt-out). Empty in
+  /// consent-only mode and on reject-all.
+  final Set<int> purposeLI;
+
+  /// Vendors whose legitimate interest the user did NOT object to.
+  final Set<int> vendorLI;
 
   const TcfSelection({
     this.purposes = const {},
     this.specialFeatures = const {},
     this.vendors = const {},
     this.acProviders = const {},
+    this.purposeLI = const {},
+    this.vendorLI = const {},
   });
 
   /// Accept-all: every disclosed purpose / special feature / vendor / partner.
+  /// In consent-li mode, LI is opt-out, so accept-all leaves every eligible LI
+  /// established (`liPurposes`/`liVendors`); empty for consent-only.
   factory TcfSelection.acceptAll({
     required Set<int> allVendors,
     required Set<int> allAcProviders,
     Set<int> allSpecialFeatures = const {1, 2},
+    Set<int> liPurposes = const {},
+    Set<int> liVendors = const {},
   }) {
     return TcfSelection(
       purposes: {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11},
       specialFeatures: allSpecialFeatures,
       vendors: allVendors,
       acProviders: allAcProviders,
+      purposeLI: liPurposes,
+      vendorLI: liVendors,
     );
   }
 
-  /// Reject-all: nothing. Consent-only model → true parity with Accept-all.
+  /// Reject-all: nothing consented AND every LI objected to → true parity.
   factory TcfSelection.rejectAll() => const TcfSelection();
 }
 
@@ -77,8 +91,10 @@ ConsentStrings buildConsentStrings({
     vendorListVersion: vendorListVersion,
     isServiceSpecific: true,
     purposeConsents: selection.purposes,
+    purposeLITransparency: selection.purposeLI,
     specialFeatureOptIns: selection.specialFeatures,
     vendorConsents: selection.vendors,
+    vendorLI: selection.vendorLI,
     disclosedVendors: disclosedV,
     // TCF v2.2 policy: default Created/LastUpdated to the (imprecise) day so
     // a fresh consent can't fingerprint the user.

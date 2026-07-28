@@ -37,9 +37,11 @@ export 'src/types.dart' show ConsentCategories;
 export 'src/app_config.dart';
 export 'src/gvl_atp.dart' show Gvl, GvlVendor;
 export 'src/templates.dart';
-export 'src/consent.dart' show TcfSelection, ConsentStrings, buildConsentStrings;
+export 'src/consent.dart'
+    show TcfSelection, ConsentStrings, buildConsentStrings;
 export 'src/aap/dma_consent.dart' show DmaConsent;
-export 'src/aap/aap_forwarder.dart' show AapAdapter, FunctionAapAdapter, AapForwarder;
+export 'src/aap/aap_forwarder.dart'
+    show AapAdapter, FunctionAapAdapter, AapForwarder;
 
 enum _Stage { loading, firstSurface, customize, hidden }
 
@@ -138,7 +140,8 @@ class CookiePandaScope extends StatefulWidget {
 }
 
 class _CookiePandaScopeState extends State<CookiePandaScope> {
-  late final CookiePandaApi _api = widget.api ?? CookiePandaApi(baseUrl: widget.apiBaseUrl);
+  late final CookiePandaApi _api =
+      widget.api ?? CookiePandaApi(baseUrl: widget.apiBaseUrl);
   late final AapForwarder _aap = AapForwarder(widget.aapAdapters);
   RemoteConfig _remote = const RemoteConfig();
   _Stage _stage = _Stage.loading;
@@ -200,7 +203,8 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
 
   /// Auto-flag: host-provided age below the COPPA threshold.
   bool get _isKnownChild =>
-      widget.knownChild || (widget.knownAge != null && widget.knownAge! < widget.coppaMinAge);
+      widget.knownChild ||
+      (widget.knownAge != null && widget.knownAge! < widget.coppaMinAge);
 
   Future<void> _bootstrap() async {
     final knownChild = _isKnownChild;
@@ -229,7 +233,8 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
   /// Fetch remote config + the disclosed GVL/ATP sets and localise the copy.
   Future<void> _loadConfig() async {
     try {
-      _remote = await _api.fetchConfig(widget.token, platform: widget.tv ? 'tv' : 'flutter');
+      _remote = await _api.fetchConfig(widget.token,
+          platform: widget.tv ? 'tv' : 'flutter');
     } catch (_) {
       _remote = const RemoteConfig();
     }
@@ -259,7 +264,8 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
   }
 
   String _detectLocale() {
-    if (widget.locale != null && widget.locale!.isNotEmpty) return widget.locale!;
+    if (widget.locale != null && widget.locale!.isNotEmpty)
+      return widget.locale!;
     try {
       return PlatformDispatcher.instance.locale.languageCode;
     } catch (_) {
@@ -270,7 +276,9 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
   AppBannerConfig get _config {
     final base = _remote.banner.copyWith(copy: _copy);
     return widget.tv
-        ? base.copyWith(template: ConsentTemplate.tvFullscreen, tv: const TvSettings(enabled: true))
+        ? base.copyWith(
+            template: ConsentTemplate.tvFullscreen,
+            tv: const TvSettings(enabled: true))
         : base;
   }
 
@@ -296,7 +304,8 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
         cmpVersion: _remote.cmpVersion,
         consentLanguage: _lang,
         publisherCountryCode: _remote.country ?? 'AA',
-        vendorListVersion: _gvlVersion > 0 ? _gvlVersion : _remote.vendorListVersion,
+        vendorListVersion:
+            _gvlVersion > 0 ? _gvlVersion : _remote.vendorListVersion,
         disclosedVendors: _allVendors,
         disclosedAc: _allAtp,
       );
@@ -349,11 +358,32 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     if (mounted) setState(() => _stage = _Stage.hidden);
   }
 
-  // Selection builders.
-  TcfSelection _acceptAll() =>
-      TcfSelection.acceptAll(allVendors: _allVendors, allAcProviders: _allAtp);
+  // consent-li: LI-eligible purposes/vendors actually declared. Seeded on
+  // accept-all (opt-out) and produced from the LI group state on save.
+  bool get _liMode => _remote.liMode;
+  Set<int> get _liPurposes => !_liMode
+      ? const {}
+      : liEligiblePurposes
+          .where(
+              (id) => _vendorRecords.any((v) => v.legIntPurposes.contains(id)))
+          .toSet();
+  Set<int> get _liVendors => !_liMode
+      ? const {}
+      : _vendorRecords
+          .where((v) => v.legIntPurposes.any(liEligiblePurposes.contains))
+          .map((v) => v.id)
+          .toSet();
 
-  TcfSelection _fromGroups(Map<String, bool> groupState, Map<String, bool> sfState) {
+  // Selection builders.
+  TcfSelection _acceptAll() => TcfSelection.acceptAll(
+        allVendors: _allVendors,
+        allAcProviders: _allAtp,
+        liPurposes: _liPurposes,
+        liVendors: _liVendors,
+      );
+
+  TcfSelection _fromGroups(Map<String, bool> groupState,
+      Map<String, bool> sfState, Map<String, bool> liGroupState) {
     final purposes = <int>{};
     for (final g in defaultConsentGroups) {
       if (groupState[g.name] ?? false) purposes.addAll(g.purposeIds);
@@ -362,6 +392,20 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     for (final g in defaultSpecialFeatures) {
       if (sfState[g.name] ?? false) sf.addAll(g.purposeIds);
     }
+    // consent-li: LI is opt-out. A group's LI toggle left ON keeps its
+    // LI-eligible purposes established; vendor LI follows (any LI still
+    // established → the LI-declaring vendors stay established).
+    final purposeLI = <int>{};
+    if (_liMode) {
+      for (final g in defaultConsentGroups) {
+        if (liGroupState[g.name] ?? false) {
+          purposeLI.addAll(g.liEligibleIds.where((id) =>
+              _vendorRecords.any((v) => v.legIntPurposes.contains(id))));
+        }
+      }
+    }
+    final vendorLI =
+        (_liMode && purposeLI.isNotEmpty) ? _liVendors : const <int>{};
     // Vendors follow ad/analytics consent; ATP partners follow ad consent.
     final hasAd = purposes.intersection(const {2, 3, 4, 5, 6, 11}).isNotEmpty;
     final hasAnalytics = purposes.intersection(const {7, 8, 9, 10}).isNotEmpty;
@@ -370,6 +414,8 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
       specialFeatures: sf,
       vendors: (hasAd || hasAnalytics) ? _allVendors : const {},
       acProviders: hasAd ? _allAtp : const {},
+      purposeLI: purposeLI,
+      vendorLI: vendorLI,
     );
   }
 
@@ -398,8 +444,9 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
         vendorCount: _allVendors.length,
         partnerCount: _allAtp.length,
         openVendorList: _openVendorList,
+        withLI: _liMode,
         onAcceptAll: () => _commit(_acceptAll()),
-        onSave: (g, sf) => _commit(_fromGroups(g, sf)),
+        onSave: (g, sf, li) => _commit(_fromGroups(g, sf, li)),
       );
     }
     if (widget.tv) {
@@ -417,7 +464,8 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     }
     return Stack(
       children: [
-        Positioned.fill(child: ColoredBox(color: Colors.black.withValues(alpha: 0.35))),
+        Positioned.fill(
+            child: ColoredBox(color: Colors.black.withValues(alpha: 0.35))),
         MobileSheetTemplate(
           config: _config,
           vendorCount: _vendorCount,
@@ -435,7 +483,8 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
 
   @override
   Widget build(BuildContext context) {
-    final showBanner = _stage == _Stage.firstSurface || _stage == _Stage.customize;
+    final showBanner =
+        _stage == _Stage.firstSurface || _stage == _Stage.customize;
     // Withdrawal must be as easy as consent (TCF v2.2 #31/#32).
     final showResurface = !showBanner &&
         _decided &&
@@ -447,14 +496,16 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
         if (showBanner)
           Positioned.fill(
             child: Directionality(
-              textDirection: isRtl(_localeStr) ? TextDirection.rtl : TextDirection.ltr,
+              textDirection:
+                  isRtl(_localeStr) ? TextDirection.rtl : TextDirection.ltr,
               child: _overlay(),
             ),
           ),
         if (showResurface)
           Positioned.fill(
             child: Directionality(
-              textDirection: isRtl(_localeStr) ? TextDirection.rtl : TextDirection.ltr,
+              textDirection:
+                  isRtl(_localeStr) ? TextDirection.rtl : TextDirection.ltr,
               child: ResurfaceControl(
                 config: _config,
                 tv: widget.tv,

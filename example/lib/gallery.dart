@@ -9,6 +9,7 @@
 // Import the template files directly (not the umbrella cookie_panda.dart, which
 // pulls in dart:io via CookiePandaScope and won't compile on web).
 import 'package:cookie_panda/src/app_config.dart';
+import 'package:cookie_panda/src/gvl_atp.dart';
 import 'package:cookie_panda/src/templates.dart';
 import 'package:flutter/material.dart';
 
@@ -41,7 +42,29 @@ class GalleryApp extends StatelessWidget {
           config: base.copyWith(template: ConsentTemplate.mobileFullscreen),
           groups: defaultConsentGroups,
           specialFeatures: defaultSpecialFeatures,
-          onSave: (_, __) {},
+          // consent-li: mock vendors that declare LI so the object controls show.
+          vendors: const [
+            GvlVendor(
+              id: 755,
+              name: 'Google Advertising Products',
+              purposes: [1, 3, 4],
+              legIntPurposes: [2, 7, 9, 10],
+              usesCookies: true,
+              cookieMaxAgeSeconds: 34186669,
+              stdRetention: 365,
+            ),
+            GvlVendor(
+              id: 52,
+              name: 'The Rubicon Project',
+              purposes: [1, 3, 4],
+              legIntPurposes: [2, 7, 10],
+              usesCookies: true,
+              stdRetention: 396,
+            ),
+          ],
+          vendorCount: 2,
+          withLI: true,
+          onSave: (_, __, ___) {},
           onAcceptAll: () {},
         );
       case 'tv':

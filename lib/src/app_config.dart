@@ -162,6 +162,17 @@ class AppBannerConfig {
 /// [defaultOn] is `false` for everything: TCF v2.2 policy (IAB validator check
 /// #21) forbids pre-ticked consent, and a pre-ticked box is not valid consent
 /// under the GDPR either (CJEU, Planet49). Only "Accept all" turns rows on.
+/// LI-eligible purposes under TCF v2.2 — legitimate interest is permitted ONLY
+/// for 2, 7, 8, 9, 10, 11 (never the personalisation purposes 3–6).
+const Set<int> liEligiblePurposes = {2, 7, 8, 9, 10, 11};
+
+/// consent-li transparency note (validator checks #18/#22/#23/#26).
+const String legitimateInterestNote =
+    'Some vendors process a limited set of your data under legitimate interest '
+    'instead of asking for consent — permitted only for measurement, audience '
+    'insight and service-improvement purposes. It is active by default; use the '
+    'legitimate-interest toggles to object.';
+
 @immutable
 class ConsentGroup {
   final String name;
@@ -169,27 +180,63 @@ class ConsentGroup {
   final List<int> purposeIds;
   final bool defaultOn;
 
+  /// Standard TCF "illustrations" — plain-language examples (IAB check #15).
+  final List<String> illustrations;
+
   const ConsentGroup({
     required this.name,
     required this.detail,
     required this.purposeIds,
     this.defaultOn = false,
+    this.illustrations = const [],
   });
+
+  /// The group's LI-eligible purposes (2,7,8,9,10,11 ∩ this group). The
+  /// vendor-declares-it gate is applied at the call site (where the GVL is in
+  /// scope), so this stays free of GVL types.
+  Set<int> get liEligibleIds =>
+      purposeIds.toSet().intersection(liEligiblePurposes);
 }
 
 /// Default mobile grouping, matching the approved mockups. All three are
 /// consent-based, so all three start OFF (see [ConsentGroup.defaultOn]).
 const List<ConsentGroup> defaultConsentGroups = [
-  ConsentGroup(name: 'Store & access info', detail: 'Purpose 1', purposeIds: [1]),
+  ConsentGroup(name: 'Store & access info', detail: 'Purpose 1', purposeIds: [
+    1
+  ], illustrations: [
+    'A vendor or publisher might need to store a cookie on your device during your first visit, to be able to recognise your device during your next visits.'
+  ]),
   ConsentGroup(
-      name: 'Personalised ads', detail: 'Purposes 2–6, 11', purposeIds: [2, 3, 4, 5, 6, 11]),
-  ConsentGroup(name: 'Analytics', detail: 'Purposes 7–10', purposeIds: [7, 8, 9, 10]),
+      name: 'Personalised ads',
+      detail: 'Purposes 2–6, 11',
+      purposeIds: [
+        2,
+        3,
+        4,
+        5,
+        6,
+        11
+      ],
+      illustrations: [
+        'An advertisement for a sale on running shoes is shown to you because a profile built about you indicated you were previously looking at running shoes on a retailer’s mobile app.'
+      ]),
+  ConsentGroup(name: 'Analytics', detail: 'Purposes 7–10', purposeIds: [
+    7,
+    8,
+    9,
+    10
+  ], illustrations: [
+    'You have read an article on how to start a vegetable garden: the publisher wants to measure how many readers, like you, read the whole article or only a portion of it.'
+  ]),
 ];
 
 /// Special features — opt-in, default OFF (per spec).
 const List<ConsentGroup> defaultSpecialFeatures = [
   ConsentGroup(
-      name: 'Precise geolocation', detail: 'Special feature 1', purposeIds: [1], defaultOn: false),
+      name: 'Precise geolocation',
+      detail: 'Special feature 1',
+      purposeIds: [1],
+      defaultOn: false),
   ConsentGroup(
       name: 'Scan device characteristics',
       detail: 'Special feature 2',

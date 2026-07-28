@@ -207,11 +207,15 @@ class MobileCustomizeTemplate extends StatefulWidget {
   /// policy check #25) and the expandable vendor disclosure list
   /// (#17/#24/#27/#28). Empty until the GVL lands.
   final List<GvlVendor> vendors;
+
   /// Open with the vendor list already expanded — how the layer-1
   /// "See our N vendors" link lands here (TCF v2.2 policy check #6).
   final bool openVendorList;
-  final void Function(Map<String, bool> groupState, Map<String, bool> sfState)
-      onSave;
+
+  /// consent-li mode: render the legitimate-interest OBJECT controls.
+  final bool withLI;
+  final void Function(Map<String, bool> groupState, Map<String, bool> sfState,
+      Map<String, bool> liGroupState) onSave;
   final VoidCallback onAcceptAll;
 
   const MobileCustomizeTemplate({
@@ -225,6 +229,7 @@ class MobileCustomizeTemplate extends StatefulWidget {
     this.vendorCount = 0,
     this.partnerCount = 0,
     this.openVendorList = false,
+    this.withLI = false,
   });
 
   @override
@@ -239,13 +244,25 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
   late final Map<String, bool> _sf = {
     for (final g in widget.specialFeatures) g.name: g.defaultOn,
   };
+  // consent-li: which groups carry an LI object toggle (LI-eligible purposes
+  // actually declared by a disclosed vendor), and their opt-out state (LI is
+  // established until the user objects, so it starts ON).
+  List<ConsentGroup> get _liGroups => !widget.withLI
+      ? const []
+      : widget.groups
+          .where((g) => g.liEligibleIds.any(
+              (id) => widget.vendors.any((v) => v.legIntPurposes.contains(id))))
+          .toList();
+  late final Map<String, bool> _liState = {
+    for (final g in _liGroups) g.name: true,
+  };
   late bool _vendorsOpen = widget.openVendorList;
 
-  /// TCF v2.2 policy check #30 — the CMP must disclose its own storage.
+  /// TCF v2.2 policy check #30 — the CMP must disclose its own storage, named.
   static const String storageDisclosure =
-      "Cookie Panda stores your consent choices in this device's storage for up "
-      'to 12 months (not refreshed without a new choice), so your decision is '
-      'remembered in this app.';
+      "Cookie Panda stores your consent in this app's storage under the standard "
+      'IAB TCF keys (IABTCF_TCString, IABTCF_gdprApplies and the other IABTCF_* '
+      'entries) for up to 12 months, so your decision is remembered on this device.';
 
   /// TCF v2.2 policy check #25 — how many disclosed vendors seek consent for
   /// this group's purposes and how many rely on legitimate interest. Empty
@@ -291,9 +308,38 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
                 children: [
+                  if (widget.withLI) ...[
+                    // consent-li transparency note + bulk object/allow.
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6, bottom: 4),
+                      child: Text(legitimateInterestNote,
+                          style: TextStyle(
+                              fontSize: 11,
+                              height: 1.4,
+                              color: t.text.withValues(alpha: 0.6))),
+                    ),
+                    Row(children: [
+                      _link('Object to all LI', t,
+                          onTap: () => setState(() {
+                                for (final g in _liGroups)
+                                  _liState[g.name] = false;
+                              })),
+                      const SizedBox(width: 16),
+                      _link('Allow all LI', t,
+                          onTap: () => setState(() {
+                                for (final g in _liGroups)
+                                  _liState[g.name] = true;
+                              })),
+                    ]),
+                    const SizedBox(height: 6),
+                  ],
                   for (final g in widget.groups)
                     _row(t, g.name, g.detail, _groups, g.name,
-                        counts: _counts(g)),
+                        counts: _counts(g),
+                        illustrations: g.illustrations,
+                        liKey: (widget.withLI && _liGroups.contains(g))
+                            ? g.name
+                            : null),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(0, 14, 0, 2),
                     child: Text('SPECIAL FEATURES · OFF BY DEFAULT',
@@ -319,18 +365,18 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
                       ],
                     ),
                   ),
-                  // TCF v2.2 policy checks #18/#22/#23/#26 — we make no
-                  // legitimate-interest claims, so we say so explicitly next to
-                  // the purposes and vendor list rather than leaving those
-                  // checks unevidenced.
-                  Padding(
-                    padding: const EdgeInsets.only(top: 14),
-                    child: Text(legitimateInterestStatement,
-                        style: TextStyle(
-                            fontSize: 11,
-                            height: 1.4,
-                            color: t.text.withValues(alpha: 0.6))),
-                  ),
+                  // Consent-only mode: no LI claimed, stated explicitly next to
+                  // the purposes (#18/#22/#23/#26). In consent-li mode the object
+                  // toggles above evidence these checks instead.
+                  if (!widget.withLI)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: Text(legitimateInterestStatement,
+                          style: TextStyle(
+                              fontSize: 11,
+                              height: 1.4,
+                              color: t.text.withValues(alpha: 0.6))),
+                    ),
                   // TCF v2.2 vendor disclosures (#17/#24/#27/#28): legal bases,
                   // device-storage duration, retention, data categories.
                   if (_vendorsOpen)
@@ -356,7 +402,7 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
                     child: _OutlineButton(
                       t: t,
                       label: c.save,
-                      onPressed: () => widget.onSave(_groups, _sf),
+                      onPressed: () => widget.onSave(_groups, _sf, _liState),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -413,38 +459,78 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
 
   Widget _row(AppBannerTheme t, String name, String detail,
       Map<String, bool> state, String key,
-      {String counts = ''}) {
+      {String counts = '',
+      List<String> illustrations = const [],
+      String? liKey}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(name,
-                    style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: t.text)),
-                const SizedBox(height: 2),
-                Text(detail,
-                    style: TextStyle(
-                        fontSize: 11, color: t.text.withValues(alpha: 0.5))),
-                // Per-purpose legal-basis counts (TCF v2.2 check #25).
-                if (counts.isNotEmpty)
-                  Text(counts,
-                      style: TextStyle(
-                          fontSize: 11, color: t.text.withValues(alpha: 0.5))),
-              ],
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name,
+                        style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                            color: t.text)),
+                    const SizedBox(height: 2),
+                    Text(detail,
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: t.text.withValues(alpha: 0.5))),
+                    // Per-purpose legal-basis counts (TCF v2.2 check #25).
+                    if (counts.isNotEmpty)
+                      Text(counts,
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: t.text.withValues(alpha: 0.5))),
+                    // TCF v2.2 policy check #15 — standard illustrations.
+                    for (final ex in illustrations)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text('• $ex',
+                            style: TextStyle(
+                                fontSize: 11,
+                                height: 1.35,
+                                color: t.text.withValues(alpha: 0.5))),
+                      ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: state[key] ?? false,
+                activeColor: t.primaryText,
+                activeTrackColor: t.primary,
+                onChanged: (v) => setState(() => state[key] = v),
+              ),
+            ],
+          ),
+          // The legitimate-interest OBJECT control (opt-out, on until objected).
+          if (liKey != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 4, top: 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('↳ Legitimate interest — on unless you object',
+                        style: TextStyle(
+                            fontSize: 12,
+                            color: t.text.withValues(alpha: 0.6))),
+                  ),
+                  Switch(
+                    value: _liState[liKey] ?? true,
+                    activeColor: t.primaryText,
+                    activeTrackColor: t.primary,
+                    onChanged: (v) => setState(() => _liState[liKey] = v),
+                  ),
+                ],
+              ),
             ),
-          ),
-          Switch(
-            value: state[key] ?? false,
-            activeColor: t.primaryText,
-            activeTrackColor: t.primary,
-            onChanged: (v) => setState(() => state[key] = v),
-          ),
         ],
       ),
     );
