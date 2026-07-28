@@ -58,6 +58,9 @@ class RemoteConfig {
       rejectAll: copy['reject_text'] as String? ?? const AppBannerCopy().rejectAll,
       customize: copy['settings_text'] as String? ?? const AppBannerCopy().customize,
       save: copy['save_text'] as String? ?? const AppBannerCopy().save,
+      vendors: copy['vendors_text'] as String? ?? const AppBannerCopy().vendors,
+      privacyChoices:
+          copy['privacy_text'] as String? ?? const AppBannerCopy().privacyChoices,
     );
 
     final translations = <String, Map<String, dynamic>>{};
@@ -80,6 +83,12 @@ class RemoteConfig {
         // Branding is server-controlled; the edge sends false only for a paid,
         // branding-removed tenant. Defaults true.
         showPoweredBy: rawBanner['show_powered_by'] as bool? ?? true,
+        // TCF v2.2 #31/#32 — the floating resurface control. On unless the
+        // tenant provides its own settings entry.
+        showResurfaceControl:
+            ((rawBanner['behavior'] as Map?)?.cast<String, dynamic>() ??
+                    const {})['show_resurface'] as bool? ??
+                true,
       ),
       translations: translations,
       cmpId: (json['cmp_id'] as num?)?.toInt() ?? 0,

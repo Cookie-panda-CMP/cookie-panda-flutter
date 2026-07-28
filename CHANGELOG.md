@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.4
+
+TCF v2.2 policy pass for the IAB "Compliance Form For Non-Web CMPs".
+
+- **Layer-1 disclosure copy** rewritten in all 10 bundled languages (policy
+  checks #3/4/5/7/8/9/12): device storage/access, publisher **and** third-party
+  processing, a data example, the purposes (pointing at Customize), the
+  service-specific scope, the withdrawal right, and the vendor count.
+- The vendor count is **interpolated from the live GVL** via `renderDisclosure`
+  (`{vendors}` inside a `[[ … ]]` optional span) — never hardcoded, and the
+  clause is dropped rather than showing "0" while the GVL loads.
+- **Direct layer-1 link to the vendor list** (#6): "See our N vendors" opens the
+  Customize screen with the vendor disclosures already expanded. Also on the TV
+  template as a focusable button.
+- **Explicit legitimate-interest statement** in Customize (#18/#22/#23/#26) —
+  Cookie Panda is consent-only and now says so.
+- **Resurface control** (#31/#32): a floating "Privacy choices" chip (focusable
+  button on TV) once a decision exists, plus the public
+  `CookiePandaPreferences.open()` for host settings screens. Disable with
+  `resurfaceControl: false`.
+- The TV template now shows the full layer-1 disclosure instead of a short
+  CTV-only string.
+
 ## 0.2.0
 
 - **Real on-device IAB TCF v2.2 TC string + Google AC string** — Dart port of the

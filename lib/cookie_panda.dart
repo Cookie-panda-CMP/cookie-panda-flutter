@@ -43,6 +43,28 @@ export 'src/aap/aap_forwarder.dart' show AapAdapter, FunctionAapAdapter, AapForw
 
 enum _Stage { loading, firstSurface, customize, hidden }
 
+/// Public re-show entry point (TCF v2.2 policy checks #31/#32 — withdrawal must
+/// be as easy as consent). Call it from your own settings screen:
+///
+/// ```dart
+/// TextButton(
+///   onPressed: CookiePandaPreferences.open,
+///   child: const Text('Privacy choices'),
+/// )
+/// ```
+///
+/// Every mounted [CookiePandaScope] re-opens its consent UI. The SDK also
+/// renders a floating control that calls this for you — pass
+/// `resurfaceControl: false` to the scope to rely only on your own entry point.
+class CookiePandaPreferences {
+  CookiePandaPreferences._();
+
+  /// Bumped on every [open] call; scopes listen and re-show.
+  static final ValueNotifier<int> requests = ValueNotifier<int>(0);
+
+  static void open() => requests.value++;
+}
+
 /// Wraps your app. Shows the consent banner on first launch (or after wiping
 /// stored consent) and overlays it on top of [child]; already-decided visitors
 /// see nothing.
@@ -88,6 +110,12 @@ class CookiePandaScope extends StatefulWidget {
   /// Age threshold for child mode. Default 13 (US COPPA); 16 for GDPR Art. 8.
   final int coppaMinAge;
 
+  /// Show the floating "Privacy choices" control after a decision so consent
+  /// can be withdrawn as easily as it was given (TCF v2.2 #31/#32). Set false
+  /// if your app has its own settings entry and calls
+  /// [CookiePandaPreferences.open] from there.
+  final bool resurfaceControl;
+
   const CookiePandaScope({
     super.key,
     required this.child,
@@ -102,6 +130,7 @@ class CookiePandaScope extends StatefulWidget {
     this.knownAge,
     this.knownChild = false,
     this.coppaMinAge = 13,
+    this.resurfaceControl = true,
   });
 
   @override
@@ -124,10 +153,38 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
   Set<int> _allAtp = const {};
   int _gvlVersion = 0;
 
+  /// A decision exists → the resurface control may be shown (#31/#32).
+  bool _decided = false;
+  bool _configLoaded = false;
+
+  /// Layer-1 "See our N vendors" → open layer 2 with the vendor list expanded.
+  bool _openVendorList = false;
+
+  /// `null` while the GVL hasn't landed, so the copy omits the count clause
+  /// instead of claiming "0 vendors".
+  int? get _vendorCount => _allVendors.isEmpty ? null : _allVendors.length;
+
   @override
   void initState() {
     super.initState();
+    CookiePandaPreferences.requests.addListener(_onResurfaceRequest);
     _bootstrap();
+  }
+
+  @override
+  void dispose() {
+    CookiePandaPreferences.requests.removeListener(_onResurfaceRequest);
+    super.dispose();
+  }
+
+  /// Host-app settings entry: CookiePandaPreferences.open() (#31/#32).
+  Future<void> _onResurfaceRequest() async {
+    if (!_configLoaded) await _loadConfig();
+    if (!mounted) return;
+    setState(() {
+      _openVendorList = false;
+      _stage = _Stage.firstSurface;
+    });
   }
 
   @override
@@ -152,10 +209,25 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     if (!knownChild && widget.rememberDecision) {
       final stored = await CookiePandaStorage.loadConsent();
       if (stored != null) {
+        _decided = true;
+        // Still load config when the resurface control is on: it needs the
+        // tenant copy and a tap must land on real vendors.
+        if (widget.resurfaceControl) await _loadConfig();
         if (mounted) setState(() => _stage = _Stage.hidden);
         return;
       }
     }
+    await _loadConfig();
+    if (knownChild) {
+      // Auto-pass: child → lock everything to necessary-only, show no banner.
+      await _commit(TcfSelection.rejectAll());
+      return;
+    }
+    if (mounted) setState(() => _stage = _Stage.firstSurface);
+  }
+
+  /// Fetch remote config + the disclosed GVL/ATP sets and localise the copy.
+  Future<void> _loadConfig() async {
     try {
       _remote = await _api.fetchConfig(widget.token, platform: widget.tv ? 'tv' : 'flutter');
     } catch (_) {
@@ -165,12 +237,7 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     _lang = normalizeLocale(_localeStr).toUpperCase();
     _copy = localizeCopy(_remote.banner.copy, _localeStr, _remote.translations);
     if (_remote.tcfApplies) await _loadDisclosed();
-    if (knownChild) {
-      // Auto-pass: child → lock everything to necessary-only, show no banner.
-      await _commit(TcfSelection.rejectAll());
-      return;
-    }
-    if (mounted) setState(() => _stage = _Stage.firstSurface);
+    _configLoaded = true;
   }
 
   /// Load the GVL + ATP lists so consent can disclose the full vendor/partner
@@ -278,6 +345,7 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     }
 
     widget.onChange?.call(categories);
+    _decided = true;
     if (mounted) setState(() => _stage = _Stage.hidden);
   }
 
@@ -313,6 +381,12 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     }
   }
 
+  /// Open layer 2 landing on the vendor list (TCF v2.2 policy check #6).
+  void _showVendors() => setState(() {
+        _openVendorList = true;
+        _stage = _Stage.customize;
+      });
+
   Widget _overlay() {
     if (_stage == _Stage.customize) {
       return MobileCustomizeTemplate(
@@ -323,6 +397,7 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
         vendors: _vendorRecords,
         vendorCount: _allVendors.length,
         partnerCount: _allAtp.length,
+        openVendorList: _openVendorList,
         onAcceptAll: () => _commit(_acceptAll()),
         onSave: (g, sf) => _commit(_fromGroups(g, sf)),
       );
@@ -330,9 +405,14 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     if (widget.tv) {
       return TvConsentTemplate(
         config: _config,
+        vendorCount: _vendorCount,
         onAcceptAll: () => _commit(_acceptAll()),
         onRejectAll: () => _commit(TcfSelection.rejectAll()),
-        onManage: () => setState(() => _stage = _Stage.customize),
+        onManage: () => setState(() {
+          _openVendorList = false;
+          _stage = _Stage.customize;
+        }),
+        onShowVendors: _vendorRecords.isEmpty ? null : _showVendors,
       );
     }
     return Stack(
@@ -340,9 +420,14 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
         Positioned.fill(child: ColoredBox(color: Colors.black.withValues(alpha: 0.35))),
         MobileSheetTemplate(
           config: _config,
+          vendorCount: _vendorCount,
           onAcceptAll: () => _commit(_acceptAll()),
           onRejectAll: () => _commit(TcfSelection.rejectAll()),
-          onCustomize: () => setState(() => _stage = _Stage.customize),
+          onCustomize: () => setState(() {
+            _openVendorList = false;
+            _stage = _Stage.customize;
+          }),
+          onShowVendors: _vendorRecords.isEmpty ? null : _showVendors,
         ),
       ],
     );
@@ -351,6 +436,11 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
   @override
   Widget build(BuildContext context) {
     final showBanner = _stage == _Stage.firstSurface || _stage == _Stage.customize;
+    // Withdrawal must be as easy as consent (TCF v2.2 #31/#32).
+    final showResurface = !showBanner &&
+        _decided &&
+        widget.resurfaceControl &&
+        _config.showResurfaceControl;
     return Stack(
       children: [
         widget.child,
@@ -359,6 +449,17 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
             child: Directionality(
               textDirection: isRtl(_localeStr) ? TextDirection.rtl : TextDirection.ltr,
               child: _overlay(),
+            ),
+          ),
+        if (showResurface)
+          Positioned.fill(
+            child: Directionality(
+              textDirection: isRtl(_localeStr) ? TextDirection.rtl : TextDirection.ltr,
+              child: ResurfaceControl(
+                config: _config,
+                tv: widget.tv,
+                onTap: CookiePandaPreferences.open,
+              ),
             ),
           ),
       ],

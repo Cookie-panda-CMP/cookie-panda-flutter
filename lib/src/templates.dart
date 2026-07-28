@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import 'app_config.dart';
 import 'gvl_atp.dart';
+import 'i18n.dart' show renderDisclosure;
 
 class _Logo extends StatelessWidget {
   final Color bg;
@@ -33,12 +34,22 @@ class MobileSheetTemplate extends StatelessWidget {
   final VoidCallback onRejectAll;
   final VoidCallback onCustomize;
 
+  /// Disclosed GVL vendor count, interpolated into the layer-1 disclosure and
+  /// the vendor link. `null` while the GVL loads — the count clause is dropped
+  /// rather than rendered as "0".
+  final int? vendorCount;
+
+  /// Direct tap-through from layer 1 to the vendor list (TCF v2.2 check #6).
+  final VoidCallback? onShowVendors;
+
   const MobileSheetTemplate({
     super.key,
     required this.config,
     required this.onAcceptAll,
     required this.onRejectAll,
     required this.onCustomize,
+    this.vendorCount,
+    this.onShowVendors,
   });
 
   @override
@@ -82,11 +93,36 @@ class MobileSheetTemplate extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  Text(c.message,
-                      style: TextStyle(
+                  // The layer-1 legal disclosure (TCF v2.2 #3/4/5/7/8/9/12)
+                  // with the live vendor count filled in. Long by design, so it
+                  // scrolls on short screens rather than being clipped.
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 240),
+                    child: SingleChildScrollView(
+                      child: Text(renderDisclosure(c.message, vendorCount),
+                          style: TextStyle(
+                              fontSize: 13,
+                              height: 1.45,
+                              color: t.text.withValues(alpha: 0.7))),
+                    ),
+                  ),
+                  // TCF v2.2 policy check #6 — a DIRECT link to the third-party
+                  // vendor list from layer 1, not only via Customize.
+                  if (onShowVendors != null) ...[
+                    const SizedBox(height: 10),
+                    GestureDetector(
+                      onTap: onShowVendors,
+                      child: Text(
+                        renderDisclosure(c.vendors, vendorCount),
+                        style: TextStyle(
                           fontSize: 13,
-                          height: 1.45,
-                          color: t.text.withValues(alpha: 0.7))),
+                          fontWeight: FontWeight.w500,
+                          color: t.text,
+                          decoration: TextDecoration.underline,
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   FilledButton(
                     onPressed: onAcceptAll,
@@ -171,6 +207,9 @@ class MobileCustomizeTemplate extends StatefulWidget {
   /// policy check #25) and the expandable vendor disclosure list
   /// (#17/#24/#27/#28). Empty until the GVL lands.
   final List<GvlVendor> vendors;
+  /// Open with the vendor list already expanded — how the layer-1
+  /// "See our N vendors" link lands here (TCF v2.2 policy check #6).
+  final bool openVendorList;
   final void Function(Map<String, bool> groupState, Map<String, bool> sfState)
       onSave;
   final VoidCallback onAcceptAll;
@@ -185,6 +224,7 @@ class MobileCustomizeTemplate extends StatefulWidget {
     this.vendors = const [],
     this.vendorCount = 0,
     this.partnerCount = 0,
+    this.openVendorList = false,
   });
 
   @override
@@ -199,7 +239,7 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
   late final Map<String, bool> _sf = {
     for (final g in widget.specialFeatures) g.name: g.defaultOn,
   };
-  bool _vendorsOpen = false;
+  late bool _vendorsOpen = widget.openVendorList;
 
   /// TCF v2.2 policy check #30 — the CMP must disclose its own storage.
   static const String storageDisclosure =
@@ -278,6 +318,18 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
                         _link('Google partners (${widget.partnerCount})', t),
                       ],
                     ),
+                  ),
+                  // TCF v2.2 policy checks #18/#22/#23/#26 — we make no
+                  // legitimate-interest claims, so we say so explicitly next to
+                  // the purposes and vendor list rather than leaving those
+                  // checks unevidenced.
+                  Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: Text(legitimateInterestStatement,
+                        style: TextStyle(
+                            fontSize: 11,
+                            height: 1.4,
+                            color: t.text.withValues(alpha: 0.6))),
                   ),
                   // TCF v2.2 vendor disclosures (#17/#24/#27/#28): legal bases,
                   // device-storage duration, retention, data categories.
@@ -413,6 +465,67 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
   }
 }
 
+/// The floating control shown once a decision exists — a monochrome pill pinned
+/// bottom-start (clear of the usual end-aligned FAB). Tapping it re-opens the
+/// consent UI so consent can be withdrawn as easily as it was given (TCF v2.2
+/// policy checks #31/#32). On TV it is a focusable button instead of a chip.
+class ResurfaceControl extends StatelessWidget {
+  final AppBannerConfig config;
+  final VoidCallback onTap;
+  final bool tv;
+
+  const ResurfaceControl({
+    super.key,
+    required this.config,
+    required this.onTap,
+    this.tv = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final t = config.theme;
+    final label = config.copy.privacyChoices;
+    return Material(
+      type: MaterialType.transparency,
+      child: SafeArea(
+        child: Align(
+          alignment: Alignment.bottomLeft,
+          child: Padding(
+            padding: EdgeInsets.all(tv ? 48 : 16),
+            child: tv
+                ? _TvButton(
+                    t: t, label: label, autofocus: false, onPressed: onTap)
+                : GestureDetector(
+                    onTap: onTap,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: t.surface,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: t.border),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.18),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Text(label,
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: t.text)),
+                    ),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// TV / CTV full-screen 10-foot UI with D-pad / remote focus.
 class TvConsentTemplate extends StatelessWidget {
   final AppBannerConfig config;
@@ -420,12 +533,20 @@ class TvConsentTemplate extends StatelessWidget {
   final VoidCallback onRejectAll;
   final VoidCallback onManage;
 
+  /// Disclosed GVL vendor count; `null` while the GVL is still loading.
+  final int? vendorCount;
+
+  /// Direct, D-pad-focusable route from layer 1 to the vendor list (#6).
+  final VoidCallback? onShowVendors;
+
   const TvConsentTemplate({
     super.key,
     required this.config,
     required this.onAcceptAll,
     required this.onRejectAll,
     required this.onManage,
+    this.vendorCount,
+    this.onShowVendors,
   });
 
   @override
@@ -452,7 +573,7 @@ class TvConsentTemplate extends StatelessWidget {
             ),
             const Spacer(),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
+              constraints: const BoxConstraints(maxWidth: 900),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -462,11 +583,13 @@ class TvConsentTemplate extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                           color: t.textDark)),
                   const SizedBox(height: 12),
+                  // The full TCF v2.2 layer-1 disclosure — the same copy the
+                  // mobile sheet shows, with the live vendor count filled in.
+                  // (It used to be a shorter, non-compliant CTV-only string.)
                   Text(
-                    'We and our partners use cookies to personalise content and ads. '
-                    'Use your remote to choose how your data is used.',
+                    renderDisclosure(c.message, vendorCount),
                     style: TextStyle(
-                        fontSize: 15,
+                        fontSize: 14,
                         height: 1.5,
                         color: t.textDark.withValues(alpha: 0.7)),
                   ),
@@ -497,6 +620,16 @@ class TvConsentTemplate extends StatelessWidget {
                   autofocus: initial == 'manage',
                   onPressed: onManage,
                 ),
+                // TCF v2.2 #6 — direct, focusable route to the vendor list.
+                if (onShowVendors != null) ...[
+                  const SizedBox(width: 14),
+                  _TvButton(
+                    t: t,
+                    label: renderDisclosure(c.vendors, vendorCount),
+                    autofocus: false,
+                    onPressed: onShowVendors!,
+                  ),
+                ],
               ],
             ),
             const Spacer(),

@@ -89,10 +89,31 @@ CookiePandaScope(
 | `tv` | `bool` | `false` | Render the TV (10-foot, D-pad) template. |
 | `rememberDecision` | `bool` | `true` | Skip the banner if consent is already stored. |
 | `locale` | `String?` | device locale | Force a short code, e.g. `'de'`. |
+| `resurfaceControl` | `bool` | `true` | Float the "Privacy choices" control after a decision (TCF v2.2 #31/#32). |
 | `onChange` | `ValueChanged<ConsentCategories>?` | — | Fired when the user decides. |
 
 Read consent later with the same callback, or persisted state via the SDK on
 next launch.
+
+## Resurfacing the CMP (TCF v2.2 policy checks #31 / #32)
+
+Users must be able to withdraw consent as easily as they gave it. Once a
+decision exists the SDK floats a monochrome **"Privacy choices"** chip (a
+focusable button on TV) that re-opens layer 1. Turn it off with
+`resurfaceControl: false` and drive it from your own settings screen instead:
+
+```dart
+TextButton(
+  onPressed: CookiePandaPreferences.open,
+  child: const Text('Privacy choices'),
+)
+```
+
+`CookiePandaPreferences.open()` re-opens the consent UI on every mounted
+`CookiePandaScope`. It does **not** wipe the stored decision — the previous
+choice stays in force until the user commits a new one. The banner's own
+layer-1 "See our N vendors" link (policy check #6) opens layer 2 with the vendor
+list expanded; the count comes from the live GVL, never a hardcoded figure.
 
 ## Localization
 

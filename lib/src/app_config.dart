@@ -43,17 +43,52 @@ class AppBannerCopy {
   final String save;
   final String poweredBy;
 
+  /// Layer-1 tap-through to the vendor list (TCF v2.2 policy check #6).
+  final String vendors;
+
+  /// Label of the resurface control (checks #31/#32).
+  final String privacyChoices;
+
   const AppBannerCopy({
     this.title = 'We use cookies',
-    this.message =
-        'We use cookies to improve your experience. Choose how your data is used.',
+    // The TCF v2.2 layer-1 disclosure (checks #3/4/5/7/8/9/12). `{vendors}` is
+    // filled in at render time from the disclosed GVL set; the `[[ … ]]` span
+    // is dropped while the count is unknown. See `i18n.dart`.
+    this.message = layerOneDisclosure,
     this.acceptAll = 'Accept all',
     this.rejectAll = 'Reject all',
     this.customize = 'Customize',
     this.save = 'Save choices',
     this.poweredBy = 'Powered by Cookie Panda',
+    this.vendors = 'See our [[{vendors} ]]vendors',
+    this.privacyChoices = 'Privacy choices',
   });
 }
+
+/// @see [AppBannerCopy.message]. Duplicated from `i18n.dart`'s `en` entry so it
+/// can be a `const` default here; the i18n test asserts they stay identical.
+const String layerOneDisclosure =
+    'We and our [[{vendors} ]]third-party vendors store and/or access '
+    'information on your device — such as cookies, device identifiers and IP '
+    'address — and process personal data (for example browsing data and unique '
+    'identifiers) for the purposes shown under Customize, including '
+    'personalised advertising, content and measurement. Your choice applies to '
+    'this app only. You can withdraw or change your consent at any time, as '
+    'easily as you gave it, from Privacy choices.';
+
+/// TCF v2.2 policy checks #18/#22/#23/#26 — legitimate interest.
+///
+/// Cookie Panda makes no legitimate-interest claims: every TC string we emit
+/// has empty LI bitfields. A vendor's own GVL entry may still declare LI
+/// purposes (and we show them on the vendor row, per check #17), so the wording
+/// says we do not *act* on them rather than that they don't exist.
+const String legitimateInterestStatement =
+    'No processing here relies on legitimate interest. Every purpose and vendor '
+    'is requested on the basis of your consent alone, so nothing happens unless '
+    'you switch it on and there is no legitimate-interest processing for you to '
+    "object to. Where a vendor's IAB entry lists legitimate-interest purposes "
+    'we do not act on them: we ask for your consent instead and send no '
+    'legitimate-interest signal.';
 
 /// CTV-only knobs (honoured by the TV template).
 @immutable
@@ -81,6 +116,11 @@ class AppBannerConfig {
   final bool showPoweredBy;
   final bool showRejectAll; // do not hide — TCF parity requirement
 
+  /// Show the floating "Privacy choices" control once a decision exists, so
+  /// consent can be withdrawn as easily as it was given (TCF v2.2 #31/#32).
+  /// Turn it off for hosts that surface their own settings entry.
+  final bool showResurfaceControl;
+
   const AppBannerConfig({
     this.template = ConsentTemplate.mobileSheet,
     this.theme = const AppBannerTheme(),
@@ -89,6 +129,7 @@ class AppBannerConfig {
     this.showLogo = true,
     this.showPoweredBy = true,
     this.showRejectAll = true,
+    this.showResurfaceControl = true,
   });
 
   AppBannerConfig copyWith({
@@ -99,6 +140,7 @@ class AppBannerConfig {
     bool? showLogo,
     bool? showPoweredBy,
     bool? showRejectAll,
+    bool? showResurfaceControl,
   }) {
     return AppBannerConfig(
       template: template ?? this.template,
@@ -108,6 +150,7 @@ class AppBannerConfig {
       showLogo: showLogo ?? this.showLogo,
       showPoweredBy: showPoweredBy ?? this.showPoweredBy,
       showRejectAll: showRejectAll ?? this.showRejectAll,
+      showResurfaceControl: showResurfaceControl ?? this.showResurfaceControl,
     );
   }
 }
