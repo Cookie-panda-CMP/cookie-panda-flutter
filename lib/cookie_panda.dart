@@ -153,6 +153,8 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
   // section + the real Google AC string.
   Set<int> _allVendors = const {};
   List<GvlVendor> _vendorRecords = const [];
+  /// GVL id→name maps for the per-vendor disclosure (#15/#19/#28).
+  GvlNames _gvlNames = const GvlNames();
   Set<int> _allAtp = const {};
   int _gvlVersion = 0;
 
@@ -252,6 +254,7 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
       final gvl = await _api.fetchGvl(gvlUrl: _remote.gvlUrl);
       _allVendors = gvl.vendorIds;
       _vendorRecords = gvl.vendors;
+      _gvlNames = gvl.names;
       _gvlVersion = gvl.version;
     } catch (_) {
       /* GVL unavailable — TC string still valid, vendor section empty */
@@ -441,6 +444,7 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
         specialFeatures: defaultSpecialFeatures,
         // Real disclosed counts + records — never a hardcoded figure.
         vendors: _vendorRecords,
+        gvlNames: _gvlNames,
         vendorCount: _allVendors.length,
         partnerCount: _allAtp.length,
         openVendorList: _openVendorList,

@@ -38,11 +38,96 @@ void main() {
     expect(v.usesCookies, isTrue);
     expect(v.stdRetention, 396);
     expect(v.dataDeclaration, [1, 2, 4]);
+    // Without name maps the ids fall back to "Purpose N"/"Category N", and the
+    // deprecated policyUrl still surfaces as the privacy link (#19).
     expect(
         v.disclosure,
-        'Consent purposes: 1, 3, 4 · Legitimate-interest purposes: 7, 9 · '
+        'Consent purposes: Purpose 1, Purpose 3, Purpose 4 · '
+        'Legitimate-interest purposes: Purpose 7, Purpose 9 · '
         'Device storage: cookies, up to 730 days · Data retention: 396 days · '
-        'Data categories: 1, 2, 4');
+        'Data categories: Category 1, Category 2, Category 4 · '
+        'Privacy policy: https://example.test/privacy');
+  });
+
+  test('parseGvl resolves names, per-purpose retention and vendor urls', () {
+    final gvl = parseGvl(const {
+      'vendorListVersion': 246,
+      'purposes': {
+        '2': {'id': 2, 'name': 'Use limited data to select advertising'},
+        '7': {'id': 7, 'name': 'Measure advertising performance'},
+      },
+      'dataCategories': {
+        '1': {'id': 1, 'name': 'IP addresses'},
+        '3': {'id': 3, 'name': 'Device identifiers'},
+      },
+      'specialPurposes': {
+        '1': {'id': 1, 'name': 'Ensure security, prevent and detect fraud'},
+      },
+      'vendors': {
+        '10': {
+          'id': 10,
+          'name': 'Index Exchange',
+          'purposes': [2],
+          'legIntPurposes': [7],
+          'specialPurposes': [1],
+          'usesCookies': true,
+          'cookieMaxAgeSeconds': 31536000, // 365 days
+          'cookieRefresh': true,
+          'usesNonCookieAccess': true,
+          'deviceStorageDisclosureUrl': 'https://ix.test/storage.json',
+          // stdRetention 0 → per-purpose is the ONLY retention (#27).
+          'dataRetention': {
+            'stdRetention': 0,
+            'purposes': {'7': 90},
+          },
+          'dataDeclaration': [1, 3],
+          'urls': [
+            {
+              'langId': 'en',
+              'privacy': 'https://ix.test/privacy',
+              'legIntClaim': 'https://ix.test/li',
+            },
+          ],
+        },
+      },
+    });
+    final v = gvl.vendors.single;
+    expect(v.purposeRetention, {7: 90});
+    expect(v.cookieRefresh, isTrue);
+    expect(v.usesNonCookieAccess, isTrue);
+    expect(v.privacyUrl(), 'https://ix.test/privacy');
+    expect(v.legIntUrl(), 'https://ix.test/li');
+
+    final meta = v.disclosureNamed(names: gvl.names);
+    expect(meta, contains('Use limited data to select advertising'));
+    expect(meta, contains('Special purposes: Ensure security'));
+    expect(meta, contains('which may be refreshed'));
+    expect(meta, contains('other device storage or access methods'));
+    // stdRetention 0 must NOT print, but per-purpose must.
+    expect(meta, isNot(contains('Data retention: 0')));
+    expect(meta,
+        contains('Retention by purpose: Measure advertising performance: 90 days'));
+    expect(meta, contains('Data categories: IP addresses, Device identifiers'));
+    expect(meta, contains('Privacy policy: https://ix.test/privacy'));
+    expect(meta, contains('Legitimate-interest disclosure: https://ix.test/li'));
+    expect(meta, contains('Storage disclosure: https://ix.test/storage.json'));
+  });
+
+  test('legitimate-interest link only for vendors that actually rely on LI', () {
+    const consentOnly = GvlVendor(
+      id: 5,
+      name: 'Consent only',
+      purposes: [1],
+      urls: [
+        GvlVendorUrl(
+          langId: 'en',
+          privacy: 'https://x.test/p',
+          legIntClaim: 'https://x.test/li',
+        ),
+      ],
+    );
+    expect(consentOnly.legIntUrl(), isNull);
+    expect(consentOnly.privacyUrl(), 'https://x.test/p');
   });
 
   test('disclosure omits absent fields and floors cookie age at 1 day', () {

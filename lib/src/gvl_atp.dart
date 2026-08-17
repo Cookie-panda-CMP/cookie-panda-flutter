@@ -13,6 +13,36 @@ const String defaultGvlUrl =
 /// One GVL vendor, including the TCF v2.2 disclosure fields the vendor list has
 /// to surface (IAB validator policy checks #17/#24/#27/#28): legal bases,
 /// device-storage duration, retention period, data categories.
+/// LI-eligible purposes under TCF v2.2 — 1/3/4/5/6 can never carry LI. Kept
+/// private here; `app_config.dart` exports the public `liEligiblePurposes`.
+const _liEligiblePurposes = <int>{2, 7, 8, 9, 10, 11};
+
+/// GVL id → human-readable name maps, so the vendor disclosure reads as words
+/// rather than numbers (IAB policy checks #15/#19/#28).
+class GvlNames {
+  final Map<int, String> purposes;
+  final Map<int, String> specialPurposes;
+  final Map<int, String> features;
+  final Map<int, String> specialFeatures;
+  final Map<int, String> dataCategories;
+
+  const GvlNames({
+    this.purposes = const {},
+    this.specialPurposes = const {},
+    this.features = const {},
+    this.specialFeatures = const {},
+    this.dataCategories = const {},
+  });
+}
+
+/// A vendor's per-language URLs (GVL v2.2+ replaced the flat `policyUrl`).
+class GvlVendorUrl {
+  final String langId;
+  final String? privacy;
+  final String? legIntClaim;
+  const GvlVendorUrl({required this.langId, this.privacy, this.legIntClaim});
+}
+
 class GvlVendor {
   final int id;
   final String name;
@@ -22,12 +52,34 @@ class GvlVendor {
 
   /// Purposes the vendor relies on legitimate interest for.
   final List<int> legIntPurposes;
+  final List<int> specialPurposes;
+  final List<int> features;
+  final List<int> specialFeatures;
+
+  /// Deprecated pre-v2.2 single privacy URL; modern GVL uses [urls].
   final String? policyUrl;
+
+  /// v2.2+ per-language URLs: `privacy` (#19) and `legIntClaim` (#26).
+  final List<GvlVendorUrl> urls;
   final bool usesCookies;
   final int? cookieMaxAgeSeconds;
 
+  /// Whether the vendor refreshes the storage duration (#24).
+  final bool cookieRefresh;
+
+  /// Vendor also stores/accesses by means other than cookies (#24).
+  final bool usesNonCookieAccess;
+
+  /// The vendor's additional purpose-specific storage disclosure (#24).
+  final String? deviceStorageDisclosureUrl;
+
   /// `dataRetention.stdRetention` — standard retention period, in days.
   final int? stdRetention;
+
+  /// `dataRetention.purposes` — per-purpose retention. Required: some vendors
+  /// declare `stdRetention: 0` and ONLY these, so printing just the standard
+  /// period discloses nothing at all (#19/#27).
+  final Map<int, int> purposeRetention;
 
   /// Declared data-category ids (GVL `dataCategories`).
   final List<int> dataDeclaration;
@@ -37,39 +89,131 @@ class GvlVendor {
     required this.name,
     this.purposes = const [],
     this.legIntPurposes = const [],
+    this.specialPurposes = const [],
+    this.features = const [],
+    this.specialFeatures = const [],
     this.policyUrl,
+    this.urls = const [],
     this.usesCookies = false,
     this.cookieMaxAgeSeconds,
+    this.cookieRefresh = false,
+    this.usesNonCookieAccess = false,
+    this.deviceStorageDisclosureUrl,
     this.stdRetention,
+    this.purposeRetention = const {},
     this.dataDeclaration = const [],
   });
 
-  /// One compact meta line for the layer-2 vendor row. Fields the GVL omits are
-  /// left out rather than rendered as an empty label.
-  String get disclosure {
+  GvlVendorUrl? _pick(String locale) {
+    for (final u in urls) {
+      if (u.langId == locale) return u;
+    }
+    for (final u in urls) {
+      if (u.langId == 'en') return u;
+    }
+    return urls.isNotEmpty ? urls.first : null;
+  }
+
+  /// Privacy policy for the locale, falling back to the deprecated field.
+  String? privacyUrl([String locale = 'en']) {
+    final p = _pick(locale)?.privacy;
+    if (p != null && p.isNotEmpty) return p;
+    final legacy = policyUrl;
+    return (legacy != null && legacy.isNotEmpty) ? legacy : null;
+  }
+
+  /// LI explanation — only for vendors that actually rely on LI (#26).
+  String? legIntUrl([String locale = 'en']) {
+    if (!legIntPurposes.any(_liEligiblePurposes.contains)) return null;
+    final u = _pick(locale)?.legIntClaim;
+    return (u != null && u.isNotEmpty) ? u : null;
+  }
+
+  /// The layer-2 vendor disclosure — NAMED, never numeric: legal bases, special
+  /// purposes/features, device storage incl. refresh + non-cookie access,
+  /// retention (standard AND per-purpose), data categories, and the privacy /
+  /// legitimate-interest / storage-disclosure links
+  /// (policy checks #15/#17/#19/#24/#26/#27/#28). Absent fields are omitted.
+  String disclosureNamed({
+    GvlNames names = const GvlNames(),
+    String locale = 'en',
+  }) {
+    String nm(List<int> ids, Map<int, String> map, String prefix) =>
+        ids.map((i) => map[i] ?? '$prefix$i').join(', ');
+
     final bits = <String>[];
     if (purposes.isNotEmpty) {
-      bits.add('Consent purposes: ${purposes.join(', ')}');
+      bits.add('Consent purposes: ${nm(purposes, names.purposes, 'Purpose ')}');
     }
     if (legIntPurposes.isNotEmpty) {
-      bits.add('Legitimate-interest purposes: ${legIntPurposes.join(', ')}');
+      bits.add(
+        'Legitimate-interest purposes: '
+        '${nm(legIntPurposes, names.purposes, 'Purpose ')}',
+      );
     }
+    if (specialPurposes.isNotEmpty) {
+      bits.add(
+        'Special purposes: '
+        '${nm(specialPurposes, names.specialPurposes, 'Special purpose ')}',
+      );
+    }
+    if (features.isNotEmpty) {
+      bits.add('Features: ${nm(features, names.features, 'Feature ')}');
+    }
+    if (specialFeatures.isNotEmpty) {
+      bits.add(
+        'Special features: '
+        '${nm(specialFeatures, names.specialFeatures, 'Special feature ')}',
+      );
+    }
+
+    final storage = <String>[];
     if (usesCookies) {
       final secs = cookieMaxAgeSeconds;
       if (secs != null && secs > 0) {
         final days = (secs / 86400).round();
-        bits.add('Device storage: cookies, up to ${days < 1 ? 1 : days} days');
+        storage.add(
+          'cookies, up to ${days < 1 ? 1 : days} days'
+          '${cookieRefresh ? ', which may be refreshed' : ''}',
+        );
       } else {
-        bits.add('Device storage: cookies');
+        storage.add('cookies');
       }
     }
+    if (usesNonCookieAccess) {
+      storage.add('other device storage or access methods');
+    }
+    if (storage.isNotEmpty) {
+      bits.add('Device storage: ${storage.join('; ')}');
+    }
+
     final std = stdRetention;
     if (std != null && std > 0) bits.add('Data retention: $std days');
-    if (dataDeclaration.isNotEmpty) {
-      bits.add('Data categories: ${dataDeclaration.join(', ')}');
+    if (purposeRetention.isNotEmpty) {
+      final keys = purposeRetention.keys.toList()..sort();
+      bits.add(
+        'Retention by purpose: '
+        '${keys.map((k) => '${names.purposes[k] ?? 'Purpose $k'}: ${purposeRetention[k]} days').join(', ')}',
+      );
     }
+    if (dataDeclaration.isNotEmpty) {
+      bits.add(
+        'Data categories: '
+        '${nm(dataDeclaration, names.dataCategories, 'Category ')}',
+      );
+    }
+
+    final p = privacyUrl(locale);
+    if (p != null) bits.add('Privacy policy: $p');
+    final li = legIntUrl(locale);
+    if (li != null) bits.add('Legitimate-interest disclosure: $li');
+    final ds = deviceStorageDisclosureUrl;
+    if (ds != null && ds.isNotEmpty) bits.add('Storage disclosure: $ds');
     return bits.join(' · ');
   }
+
+  /// Back-compat: un-named disclosure. Prefer [disclosureNamed].
+  String get disclosure => disclosureNamed();
 }
 
 class Gvl {
@@ -79,10 +223,14 @@ class Gvl {
   /// Full vendor records, sorted by name — what the Customize screen discloses.
   final List<GvlVendor> vendors;
 
+  /// id→name maps so the per-vendor disclosure reads as words (#15/#19/#28).
+  final GvlNames names;
+
   const Gvl({
     required this.version,
     required this.vendorIds,
     this.vendors = const [],
+    this.names = const GvlNames(),
   });
 }
 
@@ -103,23 +251,83 @@ Gvl parseGvl(Map<String, dynamic> json) {
     if (value['deletedDate'] != null) return;
     ids.add(id);
     final retention = value['dataRetention'];
+    // Per-purpose retention — JSON keys are Strings, so parse them.
+    final perPurpose = <int, int>{};
+    if (retention is Map && retention['purposes'] is Map) {
+      (retention['purposes'] as Map).forEach((k, v) {
+        final pid = int.tryParse(k.toString());
+        final days = (v as num?)?.toInt();
+        if (pid != null && days != null) perPurpose[pid] = days;
+      });
+    }
+    final urls = <GvlVendorUrl>[];
+    final rawUrls = value['urls'];
+    if (rawUrls is List) {
+      for (final u in rawUrls) {
+        if (u is! Map) continue;
+        urls.add(
+          GvlVendorUrl(
+            langId: (u['langId'] as String?) ?? 'en',
+            privacy: u['privacy'] as String?,
+            legIntClaim: u['legIntClaim'] as String?,
+          ),
+        );
+      }
+    }
     final vendor = GvlVendor(
       id: id,
       name: (value['name'] as String?) ?? 'Vendor $id',
       purposes: _ints(value['purposes']),
       legIntPurposes: _ints(value['legIntPurposes']),
+      specialPurposes: _ints(value['specialPurposes']),
+      features: _ints(value['features']),
+      specialFeatures: _ints(value['specialFeatures']),
       policyUrl: value['policyUrl'] as String?,
+      urls: urls,
       usesCookies: value['usesCookies'] == true,
       cookieMaxAgeSeconds: (value['cookieMaxAgeSeconds'] as num?)?.toInt(),
+      cookieRefresh: value['cookieRefresh'] == true,
+      usesNonCookieAccess: value['usesNonCookieAccess'] == true,
+      deviceStorageDisclosureUrl:
+          value['deviceStorageDisclosureUrl'] as String?,
       stdRetention: retention is Map
           ? (retention['stdRetention'] as num?)?.toInt()
           : null,
+      purposeRetention: perPurpose,
       dataDeclaration: _ints(value['dataDeclaration']),
     );
     vendors.add(vendor);
   });
   vendors.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-  return Gvl(version: version, vendorIds: ids, vendors: vendors);
+  return Gvl(
+    version: version,
+    vendorIds: ids,
+    vendors: vendors,
+    names: _names(json),
+  );
+}
+
+/// Build the id→name maps from the GVL's own sections. Keys are Strings.
+GvlNames _names(Map<String, dynamic> json) {
+  Map<int, String> section(String key) {
+    final raw = json[key];
+    if (raw is! Map) return const {};
+    final out = <int, String>{};
+    raw.forEach((k, v) {
+      final id = int.tryParse(k.toString());
+      final name = (v is Map) ? v['name'] as String? : null;
+      if (id != null && name != null && name.isNotEmpty) out[id] = name;
+    });
+    return out;
+  }
+
+  return GvlNames(
+    purposes: section('purposes'),
+    specialPurposes: section('specialPurposes'),
+    features: section('features'),
+    specialFeatures: section('specialFeatures'),
+    dataCategories: section('dataCategories'),
+  );
 }
 
 List<int> _ints(dynamic raw) {

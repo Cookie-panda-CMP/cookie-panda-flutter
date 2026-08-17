@@ -208,6 +208,9 @@ class MobileCustomizeTemplate extends StatefulWidget {
   /// (#17/#24/#27/#28). Empty until the GVL lands.
   final List<GvlVendor> vendors;
 
+  /// GVL id→name maps so the vendor disclosure reads as words (#15/#19/#28).
+  final GvlNames gvlNames;
+
   /// Open with the vendor list already expanded — how the layer-1
   /// "See our N vendors" link lands here (TCF v2.2 policy check #6).
   final bool openVendorList;
@@ -226,6 +229,7 @@ class MobileCustomizeTemplate extends StatefulWidget {
     required this.onSave,
     required this.onAcceptAll,
     this.vendors = const [],
+    this.gvlNames = const GvlNames(),
     this.vendorCount = 0,
     this.partnerCount = 0,
     this.openVendorList = false,
@@ -434,7 +438,7 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
   /// the purpose groups (see `_fromGroups`), so this list discloses rather than
   /// toggles — but every field the TCF requires is on screen.
   Widget _vendorRow(AppBannerTheme t, GvlVendor v) {
-    final meta = v.disclosure;
+    final meta = v.disclosureNamed(names: widget.gvlNames);
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Column(
