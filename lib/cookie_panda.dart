@@ -118,6 +118,15 @@ class CookiePandaScope extends StatefulWidget {
   /// [CookiePandaPreferences.open] from there.
   final bool resurfaceControl;
 
+  /// Fired with `true` when the consent UI surfaces and `false` when it is
+  /// dismissed. TV hosts need this: a 10-foot app that drives its own remote
+  /// handling (a global key listener, a hand-rolled focus model) has to stand
+  /// down while the banner is up and take over again afterwards.
+  ///
+  /// Note this is only half of what a TV host needs — see the "Android TV"
+  /// section of the README for the unresolved focus-ownership problem.
+  final ValueChanged<bool>? onSurfaceChange;
+
   const CookiePandaScope({
     super.key,
     required this.child,
@@ -133,6 +142,7 @@ class CookiePandaScope extends StatefulWidget {
     this.knownChild = false,
     this.coppaMinAge = 13,
     this.resurfaceControl = true,
+    this.onSurfaceChange,
   });
 
   @override
@@ -485,10 +495,26 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     );
   }
 
+  /// Last value handed to [CookiePandaScope.onSurfaceChange].
+  bool _surfaced = false;
+
+  /// Report a visibility flip to the host. Called from `build`, so the callback
+  /// is deferred a frame — hosts typically respond with `setState`.
+  void _notifySurface(bool visible) {
+    if (_surfaced == visible) return;
+    _surfaced = visible;
+    final onSurfaceChange = widget.onSurfaceChange;
+    if (onSurfaceChange == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) onSurfaceChange(visible);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final showBanner =
         _stage == _Stage.firstSurface || _stage == _Stage.customize;
+    _notifySurface(showBanner);
     // Withdrawal must be as easy as consent (TCF v2.2 #31/#32).
     final showResurface = !showBanner &&
         _decided &&
