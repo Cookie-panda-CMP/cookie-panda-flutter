@@ -205,12 +205,17 @@ String _stripOptionalSpans(String s) {
 /// customer's per-locale overrides from remote config (which win).
 /// Merge bundled + customer translations into the copy actually rendered.
 ///
-/// [lockDisclosure] must be true whenever TCF applies. The customer may translate
-/// and rebrand every label, but **not** `message`: it carries the seven mandatory
-/// layer-1 items (storage/access, processing by publisher + third parties, an
-/// example of the data, scope, withdrawal + how, vendor count — checks
-/// #3/#4/#5/#8/#9/#12), and an override silently drops whichever ones their
-/// wording leaves out. The web SDK already refuses this; native used to allow it.
+/// [lockDisclosure] is set whenever TCF applies. The customer MAY write their own
+/// layer-1 disclosure — they need to, to translate it and match their voice. What
+/// they may not do is drop one of its seven mandatory items (checks
+/// #3/#4/#5/#8/#9/#12), so the admin API validates the wording element by element
+/// and refuses to store copy missing any of them.
+///
+/// This is the belt to that braces: settings saved before those rules existed are
+/// still out there. `{vendors}` is the machine-checkable marker of a real
+/// disclosure — the validator requires it (a hardcoded number goes stale, check
+/// #12) and the old marketing defaults never had it. No marker under TCF means
+/// the copy predates validation, so we keep our own compliant wording.
 AppBannerCopy localizeCopy(
   AppBannerCopy base,
   String? locale,
@@ -222,13 +227,16 @@ AppBannerCopy localizeCopy(
   final custom = customerTranslations[loc] ?? const {};
   String pick(String key, String fallback) =>
       (custom[key] as String?) ?? bundled[key] ?? fallback;
-  // Bundled only — the customer's override is ignored while TCF applies.
-  String pickLocked(String key, String fallback) =>
-      bundled[key] ?? fallback;
+  // Accept the customer's disclosure only when it carries the {vendors} marker.
+  String pickDisclosure(String key, String fallback) {
+    final custom0 = custom[key] as String?;
+    if (custom0 != null && custom0.contains('{vendors}')) return custom0;
+    return bundled[key] ?? fallback;
+  }
   return AppBannerCopy(
     title: pick('title', base.title),
     message: lockDisclosure
-        ? pickLocked('message', base.message)
+        ? pickDisclosure('message', base.message)
         : pick('message', base.message),
     acceptAll: pick('accept_text', base.acceptAll),
     rejectAll: pick('reject_text', base.rejectAll),

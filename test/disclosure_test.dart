@@ -157,4 +157,32 @@ void main() {
     CookiePandaPreferences.open();
     expect(CookiePandaPreferences.requests.value, before + 1);
   });
+
+  test('a customer disclosure is honoured only when it carries {vendors}', () {
+    const base = AppBannerCopy();
+
+    // Legacy marketing copy, saved before the admin API validated wording. No
+    // {vendors} marker => it cannot be a real disclosure, so ours stands.
+    final legacy = localizeCopy(
+      base,
+      'en',
+      {'en': {'message': 'We use cookies to improve your experience.'}},
+      lockDisclosure: true,
+    );
+    expect(legacy.message, isNot(contains('improve your experience')));
+    expect(legacy.message, contains('{vendors}'));
+
+    // Validated copy carrying the marker is the customer's to control.
+    const theirs = 'We and our [[{vendors} ]]partners store data on your device.';
+    final honoured = localizeCopy(
+      base, 'en', {'en': {'message': theirs}}, lockDisclosure: true,
+    );
+    expect(honoured.message, theirs);
+
+    // Outside TCF the customer's wording always wins.
+    final free = localizeCopy(
+      base, 'en', {'en': {'message': 'Anything goes here.'}}, lockDisclosure: false,
+    );
+    expect(free.message, 'Anything goes here.');
+  });
 }
