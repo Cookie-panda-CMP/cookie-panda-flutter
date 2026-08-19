@@ -203,19 +203,33 @@ String _stripOptionalSpans(String s) {
 
 /// Localise [base] copy for [locale]: bundled translation first, then the
 /// customer's per-locale overrides from remote config (which win).
+/// Merge bundled + customer translations into the copy actually rendered.
+///
+/// [lockDisclosure] must be true whenever TCF applies. The customer may translate
+/// and rebrand every label, but **not** `message`: it carries the seven mandatory
+/// layer-1 items (storage/access, processing by publisher + third parties, an
+/// example of the data, scope, withdrawal + how, vendor count — checks
+/// #3/#4/#5/#8/#9/#12), and an override silently drops whichever ones their
+/// wording leaves out. The web SDK already refuses this; native used to allow it.
 AppBannerCopy localizeCopy(
   AppBannerCopy base,
   String? locale,
-  Map<String, Map<String, dynamic>> customerTranslations,
-) {
+  Map<String, Map<String, dynamic>> customerTranslations, {
+  bool lockDisclosure = false,
+}) {
   final loc = normalizeLocale(locale);
   final bundled = defaultTranslations[loc] ?? const {};
   final custom = customerTranslations[loc] ?? const {};
   String pick(String key, String fallback) =>
       (custom[key] as String?) ?? bundled[key] ?? fallback;
+  // Bundled only — the customer's override is ignored while TCF applies.
+  String pickLocked(String key, String fallback) =>
+      bundled[key] ?? fallback;
   return AppBannerCopy(
     title: pick('title', base.title),
-    message: pick('message', base.message),
+    message: lockDisclosure
+        ? pickLocked('message', base.message)
+        : pick('message', base.message),
     acceptAll: pick('accept_text', base.acceptAll),
     rejectAll: pick('reject_text', base.rejectAll),
     customize: pick('settings_text', base.customize),
@@ -223,5 +237,10 @@ AppBannerCopy localizeCopy(
     poweredBy: base.poweredBy,
     vendors: pick('vendors_text', base.vendors),
     privacyChoices: pick('privacy_text', base.privacyChoices),
+    // Section labels for the generated layer-1 purpose sentence. These ARE the
+    // customer's to translate — they are our words, not the GVL's.
+    purposesLabel: pick('purposes_label', base.purposesLabel),
+    specialFeaturesLabel:
+        pick('special_features_label', base.specialFeaturesLabel),
   );
 }

@@ -251,7 +251,13 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     }
     _localeStr = _detectLocale();
     _lang = normalizeLocale(_localeStr).toUpperCase();
-    _copy = localizeCopy(_remote.banner.copy, _localeStr, _remote.translations);
+    _copy = localizeCopy(
+      _remote.banner.copy,
+      _localeStr,
+      _remote.translations,
+      // Under TCF the layer-1 disclosure is not the customer's to rewrite.
+      lockDisclosure: _remote.tcfApplies,
+    );
     if (_remote.tcfApplies) await _loadDisclosed();
     _configLoaded = true;
   }
