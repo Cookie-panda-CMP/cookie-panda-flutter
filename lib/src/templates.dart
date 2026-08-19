@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import 'app_config.dart';
 import 'gvl_atp.dart';
+import 'layer1_disclosure.dart';
 import 'i18n.dart' show renderDisclosure;
 
 class _Logo extends StatelessWidget {
@@ -42,6 +43,9 @@ class MobileSheetTemplate extends StatelessWidget {
   /// Direct tap-through from layer 1 to the vendor list (TCF v2.2 check #6).
   final VoidCallback? onShowVendors;
 
+  /// Fetched GVL — layer 1 must name Purposes/Special Features with ITS names (#7).
+  final GvlNames gvlNames;
+
   const MobileSheetTemplate({
     super.key,
     required this.config,
@@ -50,6 +54,7 @@ class MobileSheetTemplate extends StatelessWidget {
     required this.onCustomize,
     this.vendorCount,
     this.onShowVendors,
+    this.gvlNames = const GvlNames(),
   });
 
   @override
@@ -99,7 +104,9 @@ class MobileSheetTemplate extends StatelessWidget {
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 240),
                     child: SingleChildScrollView(
-                      child: Text(renderDisclosure(c.message, vendorCount),
+                      child: Text(
+                          '${renderDisclosure(c.message, vendorCount)} '
+                          '${layer1PurposeLine(names: gvlNames, useStack: false, purposesLabel: c.purposesLabel, specialFeaturesLabel: c.specialFeaturesLabel)}',
                           style: TextStyle(
                               fontSize: 13,
                               height: 1.45,
@@ -629,6 +636,9 @@ class TvConsentTemplate extends StatelessWidget {
   /// Direct, D-pad-focusable route from layer 1 to the vendor list (#6).
   final VoidCallback? onShowVendors;
 
+  /// Fetched GVL — layer 1 must name Purposes/Special Features with ITS names (#7).
+  final GvlNames gvlNames;
+
   const TvConsentTemplate({
     super.key,
     required this.config,
@@ -637,6 +647,7 @@ class TvConsentTemplate extends StatelessWidget {
     required this.onManage,
     this.vendorCount,
     this.onShowVendors,
+    this.gvlNames = const GvlNames(),
   });
 
   @override
@@ -677,7 +688,11 @@ class TvConsentTemplate extends StatelessWidget {
                   // mobile sheet shows, with the live vendor count filled in.
                   // (It used to be a shorter, non-compliant CTV-only string.)
                   Text(
-                    renderDisclosure(c.message, vendorCount),
+                    // useStack: on a 10-foot UI the ten individual purpose names
+                    // overflow and truncate, and a truncated list fails check #7
+                    // just as surely as a paraphrase. Stack 42 == purposes 2-11.
+                    '${renderDisclosure(c.message, vendorCount)} '
+                    '${layer1PurposeLine(names: gvlNames, useStack: true, purposesLabel: c.purposesLabel, specialFeaturesLabel: c.specialFeaturesLabel)}',
                     style: TextStyle(
                         fontSize: 14,
                         height: 1.5,

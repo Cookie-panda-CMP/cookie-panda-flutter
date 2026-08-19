@@ -26,13 +26,35 @@ class GvlNames {
   final Map<int, String> specialFeatures;
   final Map<int, String> dataCategories;
 
+  /// Standard user-friendly TEXT and illustrations, straight from the GVL.
+  ///
+  /// TCF Policy Appendix B(b) requires the *standard* text and the GVL is its only
+  /// authoritative copy. These win over the bundled `tcfPurposes` whenever the
+  /// fetch succeeded — bundling alone is how Special Feature 2's name went stale
+  /// when GVL v172 renamed it.
+  final Map<int, String> purposeDescriptions;
+  final Map<int, List<String>> purposeIllustrations;
+  final Map<int, String> specialFeatureDescriptions;
+  final Map<int, List<String>> specialFeatureIllustrations;
+
+  /// GVL Stack id → name (a Stack may stand in for its purposes on layer 1).
+  final Map<int, String> stacks;
+
   const GvlNames({
     this.purposes = const {},
     this.specialPurposes = const {},
     this.features = const {},
     this.specialFeatures = const {},
     this.dataCategories = const {},
+    this.purposeDescriptions = const {},
+    this.purposeIllustrations = const {},
+    this.specialFeatureDescriptions = const {},
+    this.specialFeatureIllustrations = const {},
+    this.stacks = const {},
   });
+
+  /// True when a fetch populated this; callers fall back to the bundled catalog.
+  bool get isPopulated => purposes.isNotEmpty;
 }
 
 /// A vendor's per-language URLs (GVL v2.2+ replaced the flat `policyUrl`).
@@ -309,14 +331,32 @@ Gvl parseGvl(Map<String, dynamic> json) {
 
 /// Build the id→name maps from the GVL's own sections. Keys are Strings.
 GvlNames _names(Map<String, dynamic> json) {
-  Map<int, String> section(String key) {
+  Map<int, String> field(String key, String prop) {
     final raw = json[key];
     if (raw is! Map) return const {};
     final out = <int, String>{};
     raw.forEach((k, v) {
       final id = int.tryParse(k.toString());
-      final name = (v is Map) ? v['name'] as String? : null;
-      if (id != null && name != null && name.isNotEmpty) out[id] = name;
+      final value = (v is Map) ? v[prop] as String? : null;
+      if (id != null && value != null && value.isNotEmpty) out[id] = value;
+    });
+    return out;
+  }
+
+  Map<int, String> section(String key) => field(key, 'name');
+
+  Map<int, List<String>> illustrations(String key) {
+    final raw = json[key];
+    if (raw is! Map) return const {};
+    final out = <int, List<String>>{};
+    raw.forEach((k, v) {
+      final id = int.tryParse(k.toString());
+      final list = (v is Map) ? v['illustrations'] : null;
+      if (id != null && list is List) {
+        final items =
+            list.whereType<String>().where((s) => s.isNotEmpty).toList();
+        if (items.isNotEmpty) out[id] = items;
+      }
     });
     return out;
   }
@@ -327,6 +367,12 @@ GvlNames _names(Map<String, dynamic> json) {
     features: section('features'),
     specialFeatures: section('specialFeatures'),
     dataCategories: section('dataCategories'),
+    // The standard user-friendly texts (#15).
+    purposeDescriptions: field('purposes', 'description'),
+    purposeIllustrations: illustrations('purposes'),
+    specialFeatureDescriptions: field('specialFeatures', 'description'),
+    specialFeatureIllustrations: illustrations('specialFeatures'),
+    stacks: section('stacks'),
   );
 }
 

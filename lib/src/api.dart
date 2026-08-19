@@ -104,6 +104,10 @@ class RemoteConfig {
       vendors: copy['vendors_text'] as String? ?? const AppBannerCopy().vendors,
       privacyChoices: copy['privacy_text'] as String? ??
           const AppBannerCopy().privacyChoices,
+      purposesLabel: copy['purposes_label'] as String? ??
+          const AppBannerCopy().purposesLabel,
+      specialFeaturesLabel: copy['special_features_label'] as String? ??
+          const AppBannerCopy().specialFeaturesLabel,
     );
 
     final translations = <String, Map<String, dynamic>>{};
