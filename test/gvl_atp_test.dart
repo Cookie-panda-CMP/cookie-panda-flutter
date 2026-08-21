@@ -1,3 +1,4 @@
+import 'package:cookie_panda/src/api.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:cookie_panda/src/gvl_atp.dart';
 
@@ -152,5 +153,19 @@ void main() {
   test('parsers tolerate missing fields', () {
     expect(parseGvl(const {}).vendorIds, isEmpty);
     expect(parseAtp(const {}), isEmpty);
+  });
+
+  test('config vendor_ids is parsed from the TOP level, not compliance', () {
+    // The disclosed set lives at the root of /v1/config. Reading it from
+    // `compliance` (where gvl_url lives) yields an empty set, which silently
+    // falls back to the whole ~1,000-vendor GVL — the bug that made the iOS
+    // banner announce "our 1013 third-party vendors" for a property that
+    // discloses 12, and consent to all of them on Accept-all.
+    final cfg = RemoteConfig.fromJson({
+      'vendor_ids': [755, 52, 76],
+      'compliance': {'gvl_url': '', 'jurisdiction': 'gdpr'},
+      'banner': {},
+    });
+    expect(cfg.vendorIds, {755, 52, 76});
   });
 }

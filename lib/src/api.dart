@@ -58,6 +58,15 @@ class RemoteConfig {
   final bool tcfApplies;
   final String? gvlUrl;
 
+  /// GVL vendor ids THIS property discloses (`vendor_ids` in /v1/config).
+  ///
+  /// The GVL ships ~1,000 vendors; a publisher discloses a handful. Narrowing to
+  /// this set is not cosmetic: the layer-1 count is a policy claim (check #12),
+  /// and every id lands in the TC string's disclosedVendors and in vendorConsents
+  /// on Accept-all. Empty = config said nothing; fall back to the full list
+  /// rather than disclosing none.
+  final Set<int> vendorIds;
+
   /// consent-li mode (compliance.tcf_mode == "consent-li"): surface LI object
   /// controls and emit PurposesLITransparency + VendorLegitimateInterest.
   final bool liMode;
@@ -71,6 +80,7 @@ class RemoteConfig {
     this.country,
     this.tcfApplies = true,
     this.gvlUrl,
+    this.vendorIds = const {},
     this.liMode = false,
   });
 
@@ -144,6 +154,11 @@ class RemoteConfig {
       country: country,
       tcfApplies: tcfApplies,
       gvlUrl: compliance['gvl_url'] as String?,
+      // Top level, NOT under `compliance` — see /v1/config.
+      vendorIds: ((json['vendor_ids'] as List?) ?? const [])
+          .whereType<num>()
+          .map((n) => n.toInt())
+          .toSet(),
       liMode: compliance['tcf_mode'] == 'consent-li',
     );
   }

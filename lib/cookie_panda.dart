@@ -267,8 +267,15 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
   Future<void> _loadDisclosed() async {
     try {
       final gvl = await _api.fetchGvl(gvlUrl: _remote.gvlUrl);
-      _allVendors = gvl.vendorIds;
-      _vendorRecords = gvl.vendors;
+      // Narrow the ~1,000-vendor GVL to what THIS property discloses. Roku always
+      // did this; the mobile SDKs did not, so a property disclosing 12 vendors
+      // announced "our 1013 third-party vendors" and, on Accept-all, signalled
+      // consent for all 1,013 in the TC string.
+      final disclosed = _remote.vendorIds;
+      _vendorRecords = disclosed.isEmpty
+          ? gvl.vendors
+          : gvl.vendors.where((v) => disclosed.contains(v.id)).toList();
+      _allVendors = _vendorRecords.map((v) => v.id).toSet();
       _gvlNames = gvl.names;
       _gvlVersion = gvl.version;
     } catch (_) {
