@@ -118,6 +118,14 @@ class CookiePandaScope extends StatefulWidget {
   /// [CookiePandaPreferences.open] from there.
   final bool resurfaceControl;
 
+  /// Fired with `true` when the consent UI surfaces and `false` when it is
+  /// dismissed. TV hosts need this: a 10-foot app that drives its own remote
+  /// handling (a global key listener, a hand-rolled focus model) has to stand
+  /// down (release focus) while the banner is up and take over again
+  /// afterwards. The scope claims focus itself right after this fires with
+  /// `true` — see `_takeFocus`.
+  final ValueChanged<bool>? onSurfaceChange;
+
   const CookiePandaScope({
     super.key,
     required this.child,
@@ -133,6 +141,7 @@ class CookiePandaScope extends StatefulWidget {
     this.knownChild = false,
     this.coppaMinAge = 13,
     this.resurfaceControl = true,
+    this.onSurfaceChange,
   });
 
   @override
@@ -181,13 +190,24 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
   @override
   void initState() {
     super.initState();
+    // A D-pad-driven template must render focus highlights even where the
+    // platform defaults to touch mode (Android TV devices and emulators do —
+    // in touch mode `onShowFocusHighlight` never fires and the focused button
+    // would not read as focused).
+    if (widget.tv) {
+      FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.alwaysTraditional;
+    }
+    FocusManager.instance.addListener(_onGlobalFocusChange);
     CookiePandaPreferences.requests.addListener(_onResurfaceRequest);
     _bootstrap();
   }
 
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_onGlobalFocusChange);
     CookiePandaPreferences.requests.removeListener(_onResurfaceRequest);
+    _overlayScope.dispose();
     super.dispose();
   }
 
@@ -509,10 +529,71 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     );
   }
 
+  /// Last value handed to [CookiePandaScope.onSurfaceChange].
+  bool _surfaced = false;
+
+  /// Focus scope for the consent overlay.
+  ///
+  /// The banner cannot rely on the buttons' own `autofocus`: a TV host app
+  /// often already holds primary focus itself (a global key listener, a
+  /// hand-rolled focus model), and Flutter skips `autofocus` — on a button or
+  /// on a FocusScope — whenever the enclosing scope already has a focused
+  /// child. So the overlay claims focus explicitly in [_takeFocus], sequenced
+  /// after the host has released it via [CookiePandaScope.onSurfaceChange].
+  final FocusScopeNode _overlayScope =
+      FocusScopeNode(debugLabel: 'CookiePanda');
+
+  /// Report a visibility flip to the host. Called from `build`, so the work is
+  /// deferred a frame — hosts typically respond with `setState`.
+  void _notifySurface(bool visible) {
+    if (_surfaced == visible) return;
+    _surfaced = visible;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // Host first: a TV host releases its own focus here, which must happen
+      // before the overlay can claim it.
+      widget.onSurfaceChange?.call(visible);
+      if (visible) _takeFocus();
+    });
+  }
+
+  /// One reclaim per frame at most, so a hostile focus ping-pong can never
+  /// spin the UI thread.
+  bool _reclaimScheduled = false;
+
+  /// While the banner is surfaced, keep primary focus inside the overlay.
+  ///
+  /// The host app keeps running behind the banner and may push routes (splash
+  /// → home, login redirects). Every push makes the navigator focus the new
+  /// route's scope, which silently takes the D-pad away from the banner — so
+  /// whenever primary focus leaves the overlay while it is up, pull it back.
+  void _onGlobalFocusChange() {
+    if (!_surfaced || _reclaimScheduled) return;
+    FocusNode? n = FocusManager.instance.primaryFocus;
+    while (n != null) {
+      if (identical(n, _overlayScope)) return; // still inside the overlay
+      n = n.parent;
+    }
+    _reclaimScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _reclaimScheduled = false;
+      if (mounted && _surfaced) _takeFocus();
+    });
+  }
+
+  /// Move the D-pad into the banner: focus the overlay's scope, then step to
+  /// its first focusable control. Runs on every surfacing, so a re-show from
+  /// the host's settings screen lands on a button too.
+  void _takeFocus() {
+    if (!_overlayScope.hasFocus) _overlayScope.requestFocus();
+    if (_overlayScope.focusedChild == null) _overlayScope.nextFocus();
+  }
+
   @override
   Widget build(BuildContext context) {
     final showBanner =
         _stage == _Stage.firstSurface || _stage == _Stage.customize;
+    _notifySurface(showBanner);
     // Withdrawal must be as easy as consent (TCF v2.2 #31/#32).
     final showResurface = !showBanner &&
         _decided &&
@@ -523,10 +604,15 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
         widget.child,
         if (showBanner)
           Positioned.fill(
-            child: Directionality(
-              textDirection:
-                  isRtl(_localeStr) ? TextDirection.rtl : TextDirection.ltr,
-              child: _overlay(),
+            // The overlay lives in its own FocusScope so [_takeFocus] can pull
+            // the D-pad in when the banner surfaces.
+            child: FocusScope(
+              node: _overlayScope,
+              child: Directionality(
+                textDirection:
+                    isRtl(_localeStr) ? TextDirection.rtl : TextDirection.ltr,
+                child: _overlay(),
+              ),
             ),
           ),
         if (showResurface)

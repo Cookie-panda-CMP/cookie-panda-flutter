@@ -130,7 +130,14 @@ class RemoteConfig {
 
     final country = (json['country'] as String?)?.toUpperCase();
     final jurisdiction = compliance['jurisdiction'] as String?;
+    // The edge signals jurisdiction two ways: newer configs carry a
+    // `compliance.jurisdiction` / `country` block, while the current
+    // `/v1/config` responses put `gdpr_applies` + `tcf_enabled` at the top
+    // level and omit `compliance` entirely. Accept both — parsing only the
+    // former silently disabled the whole TCF path (no TC string, no
+    // IABTCF_* keys) against edges that speak the latter.
     final tcfApplies = jurisdiction == 'gdpr' ||
+        (json['gdpr_applies'] == true && json['tcf_enabled'] == true) ||
         (country != null && _tcfCountries.contains(country));
 
     return RemoteConfig(

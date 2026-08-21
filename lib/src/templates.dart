@@ -558,7 +558,18 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
       ),
     );
     if (onTap == null) return text;
-    return GestureDetector(onTap: onTap, child: text);
+    // InkWell, not GestureDetector: focusable + activatable from a D-pad, with
+    // a visible focus highlight, so TV hosts can reach these links. Tap
+    // behaviour on touch platforms is unchanged.
+    return InkWell(
+      onTap: onTap,
+      focusColor: t.text.withValues(alpha: 0.18),
+      borderRadius: BorderRadius.circular(4),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+        child: text,
+      ),
+    );
   }
 }
 

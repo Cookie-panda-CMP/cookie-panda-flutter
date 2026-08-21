@@ -8,9 +8,20 @@
 /// IMPORTANT: these MUST be written WITHOUT the legacy `flutter.` key prefix or
 /// no ad SDK will find them — hence [writeIabTcfKeys] uses `SharedPreferencesAsync`
 /// (which stores raw keys) rather than the prefixed legacy `SharedPreferences`.
+///
+/// ALSO IMPORTANT (Android): `SharedPreferencesAsync` defaults to the DataStore
+/// backend, which stores to `files/datastore/*.preferences_pb` — a file no ad
+/// SDK reads. Google Mobile Ads, AppLovin and the IAB in-app spec all read
+/// `PreferenceManager.getDefaultSharedPreferences()`, i.e.
+/// `shared_prefs/<package>_preferences.xml`. [iabPrefsOptions] therefore forces
+/// the legacy `SharedPreferences` backend on Android with no explicit file name
+/// (the plugin maps a null file name to the default shared preferences file).
 library;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_android/shared_preferences_android.dart';
 
 /// IAB in-app binary string: char at index n-1 is '1' iff id n is in [set].
 String bitString(Set<int> set, int length) {
@@ -56,18 +67,39 @@ Map<String, Object> buildIabTcfKeys({
     'IABTCF_TCString': tcString,
     'IABTCF_AddtlConsent': addtlConsent,
     'IABTCF_PurposeConsents': bitString(purposeConsents, 24),
-    'IABTCF_PurposeLegitimateInterests': bitString(purposeLegitimateInterests, 24),
+    'IABTCF_PurposeLegitimateInterests':
+        bitString(purposeLegitimateInterests, 24),
     'IABTCF_SpecialFeaturesOptIns': bitString(specialFeatureOptIns, 12),
     'IABTCF_VendorConsents': bitString(vendorConsents, _maxId(vendorConsents)),
-    'IABTCF_VendorLegitimateInterests': bitString(vendorLegitimateInterests, _maxId(vendorLegitimateInterests)),
+    'IABTCF_VendorLegitimateInterests':
+        bitString(vendorLegitimateInterests, _maxId(vendorLegitimateInterests)),
   };
+}
+
+/// Storage options that put the keys where ad SDKs actually look. Pure —
+/// unit-testable by passing an explicit [platform].
+///
+/// Android: legacy `SharedPreferences` backend, default file
+/// (`shared_prefs/<package>_preferences.xml`). Everywhere else: the plugin
+/// default (iOS/macOS: `NSUserDefaults`, which is already correct).
+SharedPreferencesOptions iabPrefsOptions({TargetPlatform? platform}) {
+  final resolved = platform ?? defaultTargetPlatform;
+  if (!kIsWeb && resolved == TargetPlatform.android) {
+    return const SharedPreferencesAsyncAndroidOptions(
+      backend: SharedPreferencesAndroidBackendLibrary.SharedPreferences,
+      // No AndroidSharedPreferencesStoreOptions: a null file name selects
+      // PreferenceManager.getDefaultSharedPreferences — the IAB-standard
+      // location. Do NOT name a file here or the keys go invisible again.
+    );
+  }
+  return const SharedPreferencesOptions();
 }
 
 /// Persist the keys via `SharedPreferencesAsync` (no `flutter.` prefix), so
 /// native ad SDKs read them. Best-effort; storage errors are swallowed.
 Future<void> writeIabTcfKeys(Map<String, Object> keys) async {
   try {
-    final prefs = SharedPreferencesAsync();
+    final prefs = SharedPreferencesAsync(options: iabPrefsOptions());
     for (final entry in keys.entries) {
       final v = entry.value;
       if (v is int) {
