@@ -33,6 +33,7 @@ import 'src/storage.dart';
 import 'src/templates.dart';
 import 'src/types.dart';
 
+export 'src/inapp_keys.dart' show iabPrefsOptions;
 export 'src/types.dart' show ConsentCategories;
 export 'src/app_config.dart';
 export 'src/gvl_atp.dart' show Gvl, GvlVendor;
