@@ -1,5 +1,8 @@
 import 'package:cookie_panda/cookie_panda.dart';
+import 'package:cookie_panda/src/gvl_atp.dart';
 import 'package:cookie_panda/src/i18n.dart';
+import 'package:cookie_panda/src/layer1_disclosure.dart';
+import 'package:cookie_panda/src/tcf_catalog.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// TCF v2.2 layer-1 disclosure (policy checks #3/4/5/7/8/9/12), the
@@ -22,10 +25,15 @@ void main() {
     // 3. an example of that personal data
     expect(en, contains('browsing data'));
     expect(en, contains('unique identifiers'));
-    // 4. purposes, pointing at the standard list
-    expect(en, contains('under Customize'));
-    expect(en, contains('personalised advertising'));
-    expect(en, contains('measurement'));
+    // 4. the purposes are NOT named in this string — deliberately.
+    //
+    // Policy check #7 requires the *standardised* GVL names, so the purpose
+    // sentence is generated from the fetched GVL and appended at render time
+    // (see layer1PurposeLine). This copy used to summarise them in our own words
+    // ("including personalised advertising, content and measurement"), which is
+    // what IAB rejected in Aug 2026 — so assert that wording never comes back.
+    expect(en, isNot(contains('including personalised advertising')));
+    expect(en, isNot(contains('under Customize')));
     // 5. scope — service-specific
     expect(en, contains('applies to this app only'));
     // 6. withdrawal right + how
@@ -34,6 +42,48 @@ void main() {
     expect(en, contains('Privacy choices'));
     // 7. vendor count placeholder
     expect(en, contains('{vendors}'));
+  });
+
+  test('the generated layer-1 line names purposes with the GVL\'s own names', () {
+    // Offline (no GVL fetched) it must still fall back to the bundled catalog,
+    // which is generated verbatim from the GVL by scripts/gen-tcf-catalog.py.
+    final full = layer1PurposeLine(
+      useStack: false,
+      purposesLabel: 'Purposes',
+      specialFeaturesLabel: 'Special features',
+    );
+    expect(full, contains('Store and/or access information on a device'));
+    expect(full, contains('Use limited data to select advertising'));
+    expect(full, contains('Special features:'));
+    // GVL v172 renamed Special Feature 2 — the bundled catalog must track it.
+    expect(full, contains('Identify devices based on information actively requested'));
+
+    // The TV variant restates purposes 2-11 as Stack 42 rather than truncating.
+    final stacked = layer1PurposeLine(
+      useStack: true,
+      purposesLabel: 'Purposes',
+      specialFeaturesLabel: 'Special features',
+    );
+    expect(stacked, contains('Store and/or access information on a device'));
+    expect(stacked, contains(tcfStack42Name));
+    expect(stacked.length, lessThan(full.length));
+  });
+
+  test('a fetched GVL overrides the bundled names', () {
+    const names = GvlNames(
+      purposes: {1: 'LIVE purpose one'},
+      specialFeatures: {1: 'LIVE special feature'},
+    );
+    final line = layer1PurposeLine(
+      names: names,
+      purposeIds: [1],
+      specialFeatureIds: [1],
+      useStack: false,
+      purposesLabel: 'Purposes',
+      specialFeaturesLabel: 'Special features',
+    );
+    expect(line, contains('LIVE purpose one'));
+    expect(line, contains('LIVE special feature'));
   });
 
   test('the const default and the en translation stay identical', () {
@@ -106,5 +156,33 @@ void main() {
     final before = CookiePandaPreferences.requests.value;
     CookiePandaPreferences.open();
     expect(CookiePandaPreferences.requests.value, before + 1);
+  });
+
+  test('a customer disclosure is honoured only when it carries {vendors}', () {
+    const base = AppBannerCopy();
+
+    // Legacy marketing copy, saved before the admin API validated wording. No
+    // {vendors} marker => it cannot be a real disclosure, so ours stands.
+    final legacy = localizeCopy(
+      base,
+      'en',
+      {'en': {'message': 'We use cookies to improve your experience.'}},
+      lockDisclosure: true,
+    );
+    expect(legacy.message, isNot(contains('improve your experience')));
+    expect(legacy.message, contains('{vendors}'));
+
+    // Validated copy carrying the marker is the customer's to control.
+    const theirs = 'We and our [[{vendors} ]]partners store data on your device.';
+    final honoured = localizeCopy(
+      base, 'en', {'en': {'message': theirs}}, lockDisclosure: true,
+    );
+    expect(honoured.message, theirs);
+
+    // Outside TCF the customer's wording always wins.
+    final free = localizeCopy(
+      base, 'en', {'en': {'message': 'Anything goes here.'}}, lockDisclosure: false,
+    );
+    expect(free.message, 'Anything goes here.');
   });
 }

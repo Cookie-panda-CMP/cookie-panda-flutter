@@ -5,6 +5,9 @@
 /// a customer overrides them in the designer.
 library;
 
+import 'gvl_atp.dart';
+import 'tcf_catalog.dart';
+
 import 'package:flutter/material.dart';
 
 /// Which surface the SDK renders.
@@ -49,6 +52,12 @@ class AppBannerCopy {
   /// Label of the resurface control (checks #31/#32).
   final String privacyChoices;
 
+  /// Section labels for the generated layer-1 purpose sentence (check #7).
+  /// Only these labels are ours to translate — the Purpose, Stack and Special
+  /// Feature names themselves must stay verbatim from the GVL.
+  final String purposesLabel;
+  final String specialFeaturesLabel;
+
   const AppBannerCopy({
     this.title = 'We use cookies',
     // The TCF v2.2 layer-1 disclosure (checks #3/4/5/7/8/9/12). `{vendors}` is
@@ -62,6 +71,8 @@ class AppBannerCopy {
     this.poweredBy = 'Powered by Cookie Panda',
     this.vendors = 'See our [[{vendors} ]]vendors',
     this.privacyChoices = 'Privacy choices',
+    this.purposesLabel = 'Purposes',
+    this.specialFeaturesLabel = 'Special features',
   });
 }
 
@@ -71,8 +82,7 @@ const String layerOneDisclosure =
     'We and our [[{vendors} ]]third-party vendors store and/or access '
     'information on your device — such as cookies, device identifiers and IP '
     'address — and process personal data (for example browsing data and unique '
-    'identifiers) for the purposes shown under Customize, including '
-    'personalised advertising, content and measurement. Your choice applies to '
+    'identifiers). Your choice applies to '
     'this app only. You can withdraw or change your consent at any time, as '
     'easily as you gave it, from Privacy choices.';
 
@@ -198,48 +208,44 @@ class ConsentGroup {
       purposeIds.toSet().intersection(liEligiblePurposes);
 }
 
-/// Default mobile grouping, matching the approved mockups. All three are
-/// consent-based, so all three start OFF (see [ConsentGroup.defaultOn]).
-const List<ConsentGroup> defaultConsentGroups = [
-  ConsentGroup(name: 'Store & access info', detail: 'Purpose 1', purposeIds: [
-    1
-  ], illustrations: [
-    'A vendor or publisher might need to store a cookie on your device during your first visit, to be able to recognise your device during your next visits.'
-  ]),
-  ConsentGroup(
-      name: 'Personalised ads',
-      detail: 'Purposes 2–6, 11',
-      purposeIds: [
-        2,
-        3,
-        4,
-        5,
-        6,
-        11
-      ],
-      illustrations: [
-        'An advertisement for a sale on running shoes is shown to you because a profile built about you indicated you were previously looking at running shoes on a retailer’s mobile app.'
-      ]),
-  ConsentGroup(name: 'Analytics', detail: 'Purposes 7–10', purposeIds: [
-    7,
-    8,
-    9,
-    10
-  ], illustrations: [
-    'You have read an article on how to start a vegetable garden: the publisher wants to measure how many readers, like you, read the whole article or only a portion of it.'
-  ]),
-];
+/// The layer-2 rows: **one row per standard TCF purpose**, never a grouping of
+/// our own.
+///
+/// This used to be three invented groups ("Store & access info", "Personalised
+/// ads", "Analytics") whose `detail` was the literal string "Purpose 1". That
+/// fails TCF policy on three counts: the names were not the standardised ones
+/// (#14), no standard user-friendly text was shown at all (#15), and bundling
+/// several purposes behind one toggle denies the per-purpose granularity the
+/// framework requires.
+///
+/// Names and texts prefer the fetched GVL and fall back to the bundled
+/// [tcfPurposes] only when the fetch failed — see `scripts/gen-tcf-catalog.py`.
+List<ConsentGroup> tcfConsentGroups([GvlNames names = const GvlNames()]) =>
+    tcfPurposes
+        .map((p) => ConsentGroup(
+              name: names.purposes[p.id] ?? p.name,
+              detail: names.purposeDescriptions[p.id] ?? p.detail,
+              purposeIds: [p.id],
+              illustrations:
+                  names.purposeIllustrations[p.id] ?? p.illustrations,
+            ))
+        .toList(growable: false);
 
-/// Special features — opt-in, default OFF (per spec).
-const List<ConsentGroup> defaultSpecialFeatures = [
-  ConsentGroup(
-      name: 'Precise geolocation',
-      detail: 'Special feature 1',
-      purposeIds: [1],
-      defaultOn: false),
-  ConsentGroup(
-      name: 'Scan device characteristics',
-      detail: 'Special feature 2',
-      purposeIds: [2],
-      defaultOn: false),
-];
+/// Special features — opt-in, default OFF (policy check #20/#21), one row each
+/// with its standardised name and text.
+List<ConsentGroup> tcfSpecialFeatureGroups(
+        [GvlNames names = const GvlNames()]) =>
+    tcfSpecialFeatures
+        .map((f) => ConsentGroup(
+              name: names.specialFeatures[f.id] ?? f.name,
+              detail: names.specialFeatureDescriptions[f.id] ?? f.detail,
+              purposeIds: [f.id],
+              defaultOn: false,
+              illustrations:
+                  names.specialFeatureIllustrations[f.id] ?? f.illustrations,
+            ))
+        .toList(growable: false);
+
+/// Offline defaults, for callers with no GVL in hand.
+final List<ConsentGroup> defaultConsentGroups = tcfConsentGroups();
+final List<ConsentGroup> defaultSpecialFeatures = tcfSpecialFeatureGroups();

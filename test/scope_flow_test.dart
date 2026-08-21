@@ -100,7 +100,13 @@ void main() {
 
     expect(find.text('Privacy preferences'), findsOneWidget);
     expect(find.text('Save choices'), findsOneWidget);
-    expect(find.text('Personalised ads'), findsOneWidget);
+    // Layer 2 lists the STANDARD TCF purposes, one row each. It used to show
+    // three groups of our own invention ("Personalised ads", "Analytics"),
+    // which named no standard purpose and carried no standard text — policy
+    // checks #14/#15, plus per-purpose granularity.
+    expect(find.text('Store and/or access information on a device'), findsOneWidget);
+    expect(find.text('Use limited data to select advertising'), findsOneWidget);
+    expect(find.text('Personalised ads'), findsNothing);
   });
 
   testWidgets('localizes copy to the forced locale', (tester) async {

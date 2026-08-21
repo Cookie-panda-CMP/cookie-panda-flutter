@@ -163,8 +163,17 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
   // section + the real Google AC string.
   Set<int> _allVendors = const {};
   List<GvlVendor> _vendorRecords = const [];
+
   /// GVL id→name maps for the per-vendor disclosure (#15/#19/#28).
   GvlNames _gvlNames = const GvlNames();
+
+  /// Layer-2 rows: one per standard TCF purpose / special feature, named and
+  /// described by the GVL we fetched (bundled catalog only as offline fallback).
+  /// Derived in ONE place so the state maps keyed by row name cannot drift apart
+  /// from the rows actually rendered.
+  List<ConsentGroup> get _groups => tcfConsentGroups(_gvlNames);
+  List<ConsentGroup> get _specialFeatureRows =>
+      tcfSpecialFeatureGroups(_gvlNames);
   Set<int> _allAtp = const {};
   int _gvlVersion = 0;
 
@@ -263,7 +272,13 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     }
     _localeStr = _detectLocale();
     _lang = normalizeLocale(_localeStr).toUpperCase();
-    _copy = localizeCopy(_remote.banner.copy, _localeStr, _remote.translations);
+    _copy = localizeCopy(
+      _remote.banner.copy,
+      _localeStr,
+      _remote.translations,
+      // Under TCF the layer-1 disclosure is not the customer's to rewrite.
+      lockDisclosure: _remote.tcfApplies,
+    );
     if (_remote.tcfApplies) await _loadDisclosed();
     _configLoaded = true;
   }
@@ -273,8 +288,15 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
   Future<void> _loadDisclosed() async {
     try {
       final gvl = await _api.fetchGvl(gvlUrl: _remote.gvlUrl);
-      _allVendors = gvl.vendorIds;
-      _vendorRecords = gvl.vendors;
+      // Narrow the ~1,000-vendor GVL to what THIS property discloses. Roku always
+      // did this; the mobile SDKs did not, so a property disclosing 12 vendors
+      // announced "our 1013 third-party vendors" and, on Accept-all, signalled
+      // consent for all 1,013 in the TC string.
+      final disclosed = _remote.vendorIds;
+      _vendorRecords = disclosed.isEmpty
+          ? gvl.vendors
+          : gvl.vendors.where((v) => disclosed.contains(v.id)).toList();
+      _allVendors = _vendorRecords.map((v) => v.id).toSet();
       _gvlNames = gvl.names;
       _gvlVersion = gvl.version;
     } catch (_) {
@@ -409,11 +431,11 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
   TcfSelection _fromGroups(Map<String, bool> groupState,
       Map<String, bool> sfState, Map<String, bool> liGroupState) {
     final purposes = <int>{};
-    for (final g in defaultConsentGroups) {
+    for (final g in _groups) {
       if (groupState[g.name] ?? false) purposes.addAll(g.purposeIds);
     }
     final sf = <int>{};
-    for (final g in defaultSpecialFeatures) {
+    for (final g in _specialFeatureRows) {
       if (sfState[g.name] ?? false) sf.addAll(g.purposeIds);
     }
     // consent-li: LI is opt-out. A group's LI toggle left ON keeps its
@@ -421,7 +443,7 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     // established → the LI-declaring vendors stay established).
     final purposeLI = <int>{};
     if (_liMode) {
-      for (final g in defaultConsentGroups) {
+      for (final g in _groups) {
         if (liGroupState[g.name] ?? false) {
           purposeLI.addAll(g.liEligibleIds.where((id) =>
               _vendorRecords.any((v) => v.legIntPurposes.contains(id))));
@@ -461,8 +483,8 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     if (_stage == _Stage.customize) {
       return MobileCustomizeTemplate(
         config: _config,
-        groups: defaultConsentGroups,
-        specialFeatures: defaultSpecialFeatures,
+        groups: _groups,
+        specialFeatures: _specialFeatureRows,
         // Real disclosed counts + records — never a hardcoded figure.
         vendors: _vendorRecords,
         gvlNames: _gvlNames,
@@ -485,6 +507,7 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
           _stage = _Stage.customize;
         }),
         onShowVendors: _vendorRecords.isEmpty ? null : _showVendors,
+        gvlNames: _gvlNames,
       );
     }
     return Stack(
@@ -501,6 +524,7 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
             _stage = _Stage.customize;
           }),
           onShowVendors: _vendorRecords.isEmpty ? null : _showVendors,
+          gvlNames: _gvlNames,
         ),
       ],
     );
