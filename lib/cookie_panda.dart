@@ -364,9 +364,16 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
         cmpId: _remote.cmpId,
         cmpVersion: _remote.cmpVersion,
         publisherCC: _remote.country ?? '',
+        // The TC String encodes legitimate interest, so the pre-parsed keys MUST
+        // carry it too — technical check #4 is exactly that the stored values
+        // match the string. These parameters default to empty, so omitting them
+        // wrote all-zero LI while the string said purposes 2/7/9/10 were
+        // established.
         purposeConsents: selection.purposes,
+        purposeLegitimateInterests: selection.purposeLI,
         specialFeatureOptIns: selection.specialFeatures,
         vendorConsents: selection.vendors,
+        vendorLegitimateInterests: selection.vendorLI,
       ));
     }
 
