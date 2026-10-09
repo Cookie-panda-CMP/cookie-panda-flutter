@@ -7,6 +7,7 @@ import 'package:flutter/material.dart' show Color;
 import 'package:http/http.dart' as http;
 
 import 'app_config.dart';
+import 'gpp.dart' show gppSectionsFor;
 import 'gvl_atp.dart';
 
 // EU/EEA + UK + Switzerland — where the IAB TCF applies (mirrors the web SDK's
@@ -55,7 +56,13 @@ class RemoteConfig {
   final int cmpVersion;
   final int vendorListVersion;
   final String? country;
+
+  /// ISO-3166-2 subdivision without the country prefix (e.g. "CA" for California).
+  final String? region;
   final bool tcfApplies;
+
+  /// GPP section ids that apply to this visitor (empty = no GPP).
+  final List<int> gppSections;
   final String? gvlUrl;
 
   /// GVL vendor ids THIS property discloses (`vendor_ids` in /v1/config).
@@ -78,7 +85,9 @@ class RemoteConfig {
     this.cmpVersion = 1,
     this.vendorListVersion = 0,
     this.country,
+    this.region,
     this.tcfApplies = true,
+    this.gppSections = const [],
     this.gvlUrl,
     this.vendorIds = const {},
     this.liMode = false,
@@ -130,6 +139,7 @@ class RemoteConfig {
 
     final country = (json['country'] as String?)?.toUpperCase();
     final jurisdiction = compliance['jurisdiction'] as String?;
+    final region = (json['region'] as String?)?.toUpperCase();
     // The edge signals jurisdiction two ways: newer configs carry a
     // `compliance.jurisdiction` / `country` block, while the current
     // `/v1/config` responses put `gdpr_applies` + `tcf_enabled` at the top
@@ -159,7 +169,17 @@ class RemoteConfig {
       cmpVersion: (json['cmp_version'] as num?)?.toInt() ?? 1,
       vendorListVersion: (json['vendor_list_version'] as num?)?.toInt() ?? 0,
       country: country,
+      region: region,
       tcfApplies: tcfApplies,
+      gppSections: gppSectionsFor(
+        country: country,
+        region: region,
+        override: jurisdiction,
+        forced: ((compliance['gpp_sections'] as List?) ?? const [])
+            .whereType<num>()
+            .map((n) => n.toInt())
+            .toList(),
+      ),
       gvlUrl: compliance['gvl_url'] as String?,
       // Top level, NOT under `compliance` — see /v1/config.
       vendorIds: ((json['vendor_ids'] as List?) ?? const [])

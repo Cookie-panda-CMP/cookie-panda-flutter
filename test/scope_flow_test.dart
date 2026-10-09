@@ -11,19 +11,23 @@ class _FakeApi extends CookiePandaApi {
   Map<String, bool>? categories;
   String tcString = '';
   String? acString;
+  String? gppString;
+  List<int> gppSid = const [];
+  final RemoteConfig config;
 
-  _FakeApi() : super(baseUrl: 'http://test.local');
-
-  @override
-  Future<RemoteConfig> fetchConfig(String token, {String platform = 'flutter'}) async {
-    return const RemoteConfig(
+  _FakeApi({
+    this.config = const RemoteConfig(
       tcfApplies: true,
       cmpId: 300,
       cmpVersion: 2,
       vendorListVersion: 200,
       country: 'DE',
-    );
-  }
+      gppSections: [2],
+    ),
+  }) : super(baseUrl: 'http://test.local');
+
+  @override
+  Future<RemoteConfig> fetchConfig(String token, {String platform = 'flutter'}) async => config;
 
   @override
   Future<Gvl> fetchGvl({String? gvlUrl}) async => const Gvl(version: 200, vendorIds: {1, 2, 8});
@@ -47,6 +51,8 @@ class _FakeApi extends CookiePandaApi {
     this.categories = categories;
     this.tcString = tcString;
     this.acString = acString;
+    this.gppString = gppString;
+    this.gppSid = gppSid;
   }
 }
 
@@ -80,7 +86,38 @@ void main() {
     expect(api.tcString, startsWith('C'), reason: 'TCF v2.x strings start with the version-2 base64url byte');
     // Accept-all consents to every disclosed Google ad partner → a real AC string.
     expect(api.acString, '2~50.100.200~dv.50.100.200');
+    // GPP (#39): EU → section 2 carrying the TC string unchanged.
+    expect(api.gppString, 'DBABMA~${api.tcString}');
+    expect(api.gppSid, [2]);
     expect(find.text('Accept all'), findsNothing, reason: 'banner should be dismissed after a decision');
+  });
+
+  testWidgets('US California: Reject all posts usnat + usca GPP, no TC string', (tester) async {
+    final api = _FakeApi(
+      config: const RemoteConfig(
+        tcfApplies: false,
+        cmpId: 300,
+        country: 'US',
+        region: 'CA',
+        gppSections: [7, 8],
+      ),
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: CookiePandaScope(
+        token: 'cp_test',
+        apiBaseUrl: 'http://test.local',
+        api: api,
+        child: const SizedBox.expand(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reject all'));
+    await tester.pumpAndSettle();
+
+    expect(api.tcString, isEmpty, reason: 'TCF does not apply in the US');
+    // Same string as the web SDK and the IAB reference vector for a CA opt-out.
+    expect(api.gppString, 'DBACLYA~CVVVVVVVVQBY.QA~BVVVVUBY.QA');
+    expect(api.gppSid, [7, 8]);
   });
 
   testWidgets('Customize opens the preferences screen', (tester) async {

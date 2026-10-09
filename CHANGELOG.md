@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.5
+
+- **IAB GPP (#39).** GPP v1.1 string built on-device (`lib/src/gpp.dart`, a 1:1
+  port of the web encoder), `IABGPP_*` keys written next to `IABTCF_*`,
+  `gpp_string` + `gpp_sid` on the consent POST, and a new `getAdParams()`.
+  Tested against the shared IAB-generated vectors (`sdks/gpp-test-vectors.json`)
+  and through the real `CookiePandaScope` flow (EU accept, US-California reject).
+
 ## 0.3.4
 
 TCF v2.2 policy pass for the IAB "Compliance Form For Non-Web CMPs".

@@ -7,6 +7,8 @@ consent banner. Works on **iOS, Android, and Android TV** from one codebase.
   **on-device** (verified byte-for-byte against the official `@iabtcf` decoder).
 - Writes the standard **`IABTCF_*` keys** (unprefixed) so Google Mobile Ads,
   AppLovin, etc. read consent automatically.
+- **IAB GPP v1.1** string (EU `tcfeuv2`, US `usnat` + state sections) built
+  on-device, identical to the web SDK, written to the **`IABGPP_*` keys**.
 - Native **templates**: mobile bottom sheet, full-screen preferences, and a
   10-foot **TV** layout with D-pad focus.
 - Monochrome default theme, restyleable from the Cookie Panda designer.
@@ -65,8 +67,12 @@ CookiePandaScope(
 5. Writes the standard **`IABTCF_*` keys** to native storage
    (`SharedPreferencesAsync` → `NSUserDefaults` / `SharedPreferences`,
    **unprefixed**), and persists Cookie Panda's own consent record.
-6. `POST /v1/consents` with `app_token`, `tcf_string`, `gac_string`,
-   `categories`, and `source` (`mobile` / `ctv`).
+6. Builds the **GPP string** for the visitor's jurisdiction (EU → section 2,
+   mirroring the TC string; US → 7 `usnat` plus the state's section, e.g.
+   California → `7_8`; elsewhere → none) and writes the `IABGPP_*` keys next to
+   the `IABTCF_*` ones. `CookiePandaStorage.clear()` removes them all.
+7. `POST /v1/consents` with `app_token`, `tcf_string`, `gac_string`,
+   `gpp_string`, `gpp_sid`, `categories`, and `source` (`mobile` / `ctv`).
 
 ### Keys written (TCF jurisdictions)
 
@@ -76,6 +82,15 @@ CookiePandaScope(
 `IABTCF_PurposeConsents`, `IABTCF_PurposeLegitimateInterests`,
 `IABTCF_SpecialFeaturesOptIns`, `IABTCF_VendorConsents`,
 `IABTCF_VendorLegitimateInterests`.
+
+### Keys written (GPP)
+
+| Key | Value |
+|---|---|
+| `IABGPP_HDR_Version` | `1` |
+| `IABGPP_HDR_Sections` / `IABGPP_GppSID` | section ids, `_`-separated (e.g. `7_8`) |
+| `IABGPP_HDR_GppString` | the full GPP string |
+| `IABGPP_<id>_String` | each section's payload (e.g. `IABGPP_2_String`) |
 
 ## API
 
@@ -94,6 +109,15 @@ CookiePandaScope(
 
 Read consent later with the same callback, or persisted state via the SDK on
 next launch.
+
+### Ad-request params
+
+Same fields as the web SDK's `CookiePanda.getAdParams()`:
+
+```dart
+final p = await getAdParams();
+// p.gdpr (0/1), p.gdprConsent, p.addtlConsent, p.gpp, p.gppSid (List<int>)
+```
 
 ## Resurfacing the CMP (TCF v2.2 policy checks #31 / #32)
 

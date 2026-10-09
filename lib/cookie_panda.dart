@@ -28,12 +28,14 @@ import 'src/app_config.dart';
 import 'src/consent.dart';
 import 'src/gvl_atp.dart';
 import 'src/i18n.dart';
+import 'src/gpp.dart';
 import 'src/inapp_keys.dart';
 import 'src/storage.dart';
 import 'src/templates.dart';
 import 'src/types.dart';
 
 export 'src/inapp_keys.dart' show iabPrefsOptions;
+export 'src/gpp.dart' show getAdParams, CookiePandaAdParams, buildGppString, GppOutput;
 export 'src/types.dart' show ConsentCategories;
 export 'src/app_config.dart';
 export 'src/gvl_atp.dart' show Gvl, GvlVendor;
@@ -377,6 +379,16 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
       ));
     }
 
+    // GPP: same sections + string as the web SDK; section 2 mirrors the TC string.
+    final gpp = buildGppString(
+      sections: _remote.gppSections,
+      advertising: categories.advertising,
+      analytics: categories.analytics,
+      knownChild: _isKnownChild,
+      tcString: _remote.tcfApplies ? tcString : null,
+    );
+    await writeIabGppKeys(gpp);
+
     await CookiePandaStorage.saveConsent(categories);
 
     // Fan consent out to every registered App Attribution Partner.
@@ -399,6 +411,8 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
         categories: Map<String, bool>.from(categories.toMap()),
         tcString: tcString,
         acString: acString,
+        gppString: gpp.gppString,
+        gppSid: gpp.sectionIds,
         source: widget.tv ? 'ctv' : 'mobile',
         userAgent: _userAgent(),
       );

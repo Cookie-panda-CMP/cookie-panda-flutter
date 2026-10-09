@@ -10,6 +10,7 @@ import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'gpp.dart' show GppOutput, writeIabGppKeys;
 import 'types.dart';
 
 class CookiePandaStorage {
@@ -59,6 +60,7 @@ class CookiePandaStorage {
   static Future<void> clear() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kConsent);
+    await writeIabGppKeys(GppOutput.empty); // no stale IABGPP_* after a reset
   }
 
   static String _newUuid() {
