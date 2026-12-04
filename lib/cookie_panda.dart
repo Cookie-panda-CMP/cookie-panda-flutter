@@ -294,10 +294,10 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
       // did this; the mobile SDKs did not, so a property disclosing 12 vendors
       // announced "our 1013 third-party vendors" and, on Accept-all, signalled
       // consent for all 1,013 in the TC string.
-      final disclosed = _remote.vendorIds;
-      _vendorRecords = disclosed.isEmpty
-          ? gvl.vendors
-          : gvl.vendors.where((v) => disclosed.contains(v.id)).toList();
+      // An empty list means this property discloses NO vendors — never the
+      // whole GVL ("our 1170 partners" on a property with none).
+      final disclosed = _remote.vendorIds.toSet();
+      _vendorRecords = gvl.vendors.where((v) => disclosed.contains(v.id)).toList();
       _allVendors = _vendorRecords.map((v) => v.id).toSet();
       _gvlNames = gvl.names;
       _gvlVersion = gvl.version;
