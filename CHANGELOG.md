@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.6
+
+- **An empty vendor list means no vendors.** An app whose vendor list in the
+  dashboard is empty no longer discloses, lists or records consent for every
+  vendor in the IAB Global Vendor List. Vendors only come from the app's own list.
+- `meta` is now a declared dependency (it was imported without one).
+
 ## 0.4.5
 
 - **IAB GPP (#39).** GPP v1.1 string built on-device (`lib/src/gpp.dart`, a 1:1
