@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.7
+
+- **A calmer first screen.** The purposes and special features now sit as a
+  bulleted list in a light-tinted box under the notice (purpose 1 + Stack 42),
+  instead of a run-on "Purposes: …" sentence. On the phone sheet, Reject all and
+  Accept all sit side by side at the same size, with Customize under them.
+
 ## 0.4.6
 
 - **An empty vendor list means no vendors.** An app whose vendor list in the

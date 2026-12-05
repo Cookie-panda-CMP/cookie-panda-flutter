@@ -102,15 +102,29 @@ class MobileSheetTemplate extends StatelessWidget {
                   // with the live vendor count filled in. Long by design, so it
                   // scrolls on short screens rather than being clipped.
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 240),
+                    constraints: const BoxConstraints(maxHeight: 360),
                     child: SingleChildScrollView(
-                      child: Text(
-                          '${renderDisclosure(c.message, vendorCount)} '
-                          '${layer1PurposeLine(names: gvlNames, useStack: false, purposesLabel: c.purposesLabel, specialFeaturesLabel: c.specialFeaturesLabel)}',
-                          style: TextStyle(
-                              fontSize: 13,
-                              height: 1.45,
-                              color: t.text.withValues(alpha: 0.7))),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(renderDisclosure(c.message, vendorCount),
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.45,
+                                  color: t.text.withValues(alpha: 0.7))),
+                          // The purposes as a list (GVL names, check #7):
+                          // purpose 1 + Stack 42, which covers 2-11 exactly.
+                          const SizedBox(height: 12),
+                          Layer1PurposesBox(
+                            items: layer1PurposeItems(
+                                names: gvlNames, useStack: true),
+                            purposesLabel: c.purposesLabel,
+                            specialFeaturesLabel: c.specialFeaturesLabel,
+                            ink: t.text,
+                            style: Layer1PurposesBoxStyle.phone,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   // TCF v2.2 policy check #6 — a DIRECT link to the third-party
@@ -131,34 +145,45 @@ class MobileSheetTemplate extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: onAcceptAll,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: t.primary,
-                      foregroundColor: t.primaryText,
-                      minimumSize: const Size.fromHeight(46),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(t.cornerRadius)),
-                    ),
-                    child: Text(c.acceptAll,
-                        style: const TextStyle(fontWeight: FontWeight.w500)),
-                  ),
-                  const SizedBox(height: 8),
+                  // Reject all and Accept all side by side, the same size
+                  // (equal prominence); Customize is the quieter text button.
                   Row(
                     children: [
-                      if (config.showRejectAll)
+                      if (config.showRejectAll) ...[
                         Expanded(
                             child: _OutlineButton(
                                 t: t,
                                 label: c.rejectAll,
                                 onPressed: onRejectAll)),
-                      if (config.showRejectAll) const SizedBox(width: 8),
+                        const SizedBox(width: 10),
+                      ],
                       Expanded(
-                          child: _OutlineButton(
-                              t: t,
-                              label: c.customize,
-                              onPressed: onCustomize)),
+                        child: FilledButton(
+                          onPressed: onAcceptAll,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: t.primary,
+                            foregroundColor: t.primaryText,
+                            minimumSize: const Size.fromHeight(46),
+                            shape: RoundedRectangleBorder(
+                                borderRadius:
+                                    BorderRadius.circular(t.cornerRadius)),
+                          ),
+                          child: Text(c.acceptAll,
+                              maxLines: 1,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w500)),
+                        ),
+                      ),
                     ],
+                  ),
+                  const SizedBox(height: 4),
+                  TextButton(
+                    onPressed: onCustomize,
+                    style: TextButton.styleFrom(
+                        foregroundColor: t.text.withValues(alpha: 0.85),
+                        minimumSize: const Size.fromHeight(40)),
+                    child: Text(c.customize,
+                        style: const TextStyle(fontWeight: FontWeight.w500)),
                   ),
                   if (config.showPoweredBy) ...[
                     const SizedBox(height: 10),
@@ -699,15 +724,22 @@ class TvConsentTemplate extends StatelessWidget {
                   // mobile sheet shows, with the live vendor count filled in.
                   // (It used to be a shorter, non-compliant CTV-only string.)
                   Text(
-                    // useStack: on a 10-foot UI the ten individual purpose names
-                    // overflow and truncate, and a truncated list fails check #7
-                    // just as surely as a paraphrase. Stack 42 == purposes 2-11.
-                    '${renderDisclosure(c.message, vendorCount)} '
-                    '${layer1PurposeLine(names: gvlNames, useStack: true, purposesLabel: c.purposesLabel, specialFeaturesLabel: c.specialFeaturesLabel)}',
+                    renderDisclosure(c.message, vendorCount),
                     style: TextStyle(
                         fontSize: 14,
                         height: 1.5,
                         color: t.textDark.withValues(alpha: 0.7)),
+                  ),
+                  // useStack: on a 10-foot UI the ten individual purpose names
+                  // overflow and truncate, and a truncated list fails check #7
+                  // just as surely as a paraphrase. Stack 42 == purposes 2-11.
+                  const SizedBox(height: 14),
+                  Layer1PurposesBox(
+                    items: layer1PurposeItems(names: gvlNames, useStack: true),
+                    purposesLabel: c.purposesLabel,
+                    specialFeaturesLabel: c.specialFeaturesLabel,
+                    ink: t.textDark,
+                    style: Layer1PurposesBoxStyle.tv,
                   ),
                 ],
               ),
@@ -830,6 +862,83 @@ class _TvButtonState extends State<_TvButton> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Sizes for [Layer1PurposesBox]: phone, or the 10-foot TV template.
+class Layer1PurposesBoxStyle {
+  const Layer1PurposesBoxStyle(
+      this.pad, this.radius, this.cap, this.item, this.sf, this.gap);
+  final double pad, radius, cap, item, sf, gap;
+  static const phone = Layer1PurposesBoxStyle(14, 12, 11, 13, 12, 6);
+  static const tv = Layer1PurposesBoxStyle(16, 10, 10, 13, 12, 6);
+}
+
+/// The layer-1 purposes and special features (GVL names, TCF check #7) as a list
+/// on a light tint under the notice: "PURPOSES", one bullet per name, then the
+/// special features. Names come from [layer1PurposeItems]; only the layout is ours.
+class Layer1PurposesBox extends StatelessWidget {
+  const Layer1PurposesBox({
+    super.key,
+    required this.items,
+    required this.purposesLabel,
+    required this.specialFeaturesLabel,
+    required this.ink,
+    required this.style,
+  });
+  final Layer1Items items;
+  final String purposesLabel;
+  final String specialFeaturesLabel;
+  final Color ink;
+  final Layer1PurposesBoxStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    final itemStyle = TextStyle(
+        fontSize: style.item, height: 1.4, color: ink.withValues(alpha: 0.85));
+    return Container(
+      padding: EdgeInsets.symmetric(
+          horizontal: style.pad, vertical: style.pad * 0.8),
+      decoration: BoxDecoration(
+        color: ink.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(style.radius),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(purposesLabel.toUpperCase(),
+              style: TextStyle(
+                  fontSize: style.cap,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: style.cap * 0.08,
+                  color: ink.withValues(alpha: 0.6))),
+          SizedBox(height: style.gap),
+          for (final name in items.purposes)
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: style.gap / 2),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('\u2022',
+                      style: itemStyle.copyWith(
+                          color: ink.withValues(alpha: 0.6))),
+                  SizedBox(width: style.item * 0.5),
+                  Expanded(child: Text(name, style: itemStyle)),
+                ],
+              ),
+            ),
+          if (items.specialFeatures.isNotEmpty) ...[
+            SizedBox(height: style.gap),
+            Text('$specialFeaturesLabel: ${items.specialFeatures.join(', ')}',
+                style: TextStyle(
+                    fontSize: style.sf,
+                    height: 1.4,
+                    color: ink.withValues(alpha: 0.65))),
+          ],
+        ],
       ),
     );
   }

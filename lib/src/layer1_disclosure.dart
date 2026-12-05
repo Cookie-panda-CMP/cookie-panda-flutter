@@ -78,3 +78,57 @@ String layer1PurposeLine({
   }
   return buffer.toString();
 }
+
+/// The same disclosure as [layer1PurposeLine], as list items for the layer-1
+/// purposes box: Purpose 1 + the Stack 42 name when [useStack] applies (else one
+/// item per purpose), and the special-feature names. Same names, same Stack rule.
+class Layer1Items {
+  const Layer1Items(this.purposes, this.specialFeatures);
+  final List<String> purposes;
+  final List<String> specialFeatures;
+  bool get isEmpty => purposes.isEmpty && specialFeatures.isEmpty;
+}
+
+Layer1Items layer1PurposeItems({
+  GvlNames names = const GvlNames(),
+  List<int>? purposeIds,
+  List<int> specialFeatureIds = const [1, 2],
+  required bool useStack,
+}) {
+  final ids = [...(purposeIds ?? List<int>.generate(11, (i) => i + 1))]..sort();
+  String? purposeName(int id) {
+    final live = names.purposes[id];
+    if (live != null && live.isNotEmpty) return live;
+    for (final p in tcfPurposes) {
+      if (p.id == id) return p.name;
+    }
+    return null;
+  }
+
+  String? specialFeatureName(int id) {
+    final live = names.specialFeatures[id];
+    if (live != null && live.isNotEmpty) return live;
+    for (final f in tcfSpecialFeatures) {
+      if (f.id == id) return f.name;
+    }
+    return null;
+  }
+
+  final List<String> purposes;
+  if (useStack && ids.toSet().containsAll(stack42Purposes)) {
+    purposes = [
+      ...ids
+          .where((id) => !stack42Purposes.contains(id))
+          .map(purposeName)
+          .whereType<String>(),
+      names.stacks[42] ?? tcfStack42Name,
+    ];
+  } else {
+    purposes = ids.map(purposeName).whereType<String>().toList();
+  }
+  final sf = ([...specialFeatureIds]..sort())
+      .map(specialFeatureName)
+      .whereType<String>()
+      .toList();
+  return Layer1Items(purposes, sf);
+}
