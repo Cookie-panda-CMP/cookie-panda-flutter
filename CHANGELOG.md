@@ -6,6 +6,10 @@
   bulleted list in a light-tinted box under the notice (purpose 1 + Stack 42),
   instead of a run-on "Purposes: …" sentence. On the phone sheet, Reject all and
   Accept all sit side by side at the same size, with Customize under them.
+- **A shorter default notice** in all 10 languages: "We and our N partners store
+  and access information on your device … You can change or withdraw it anytime
+  in Privacy choices." The vendor link reads "See our N partners". Your own
+  dashboard text still wins.
 
 ## 0.4.6
 

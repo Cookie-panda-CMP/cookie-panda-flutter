@@ -14,17 +14,17 @@ void main() {
 
   test('English layer-1 copy covers all seven disclosures', () {
     // 1. storage of / access to information on the device, with examples
-    expect(en, contains('store and/or access information on your device'));
+    expect(en, contains('store and access information on your device'));
     expect(en, contains('cookies'));
     expect(en, contains('device identifiers'));
     expect(en, contains('IP address'));
     // 2. personal data processed by the publisher AND third parties
     expect(en, contains('We and our'));
-    expect(en, contains('third-party vendors'));
+    expect(en, contains('partners'));
     expect(en, contains('process personal data'));
     // 3. an example of that personal data
     expect(en, contains('browsing data'));
-    expect(en, contains('unique identifiers'));
+    expect(en, contains('for the purposes below'));
     // 4. the purposes are NOT named in this string — deliberately.
     //
     // Policy check #7 requires the *standardised* GVL names, so the purpose
@@ -38,7 +38,7 @@ void main() {
     expect(en, contains('applies to this app only'));
     // 6. withdrawal right + how
     expect(en, contains('withdraw'));
-    expect(en, contains('as easily as you gave it'));
+    expect(en, contains('change or withdraw it anytime'));
     expect(en, contains('Privacy choices'));
     // 7. vendor count placeholder
     expect(en, contains('{vendors}'));
@@ -110,7 +110,7 @@ void main() {
 
   test('render substitutes the live vendor count', () {
     final out = renderDisclosure(en, 12);
-    expect(out, contains('our 12 third-party vendors'));
+    expect(out, contains('our 12 partners'));
     expect(out, isNot(contains('{vendors}')));
     expect(out, isNot(contains('[[')));
     expect(out, isNot(contains(']]')));
@@ -119,8 +119,8 @@ void main() {
   test('render drops the count clause when the GVL has not landed', () {
     for (final unknown in <int?>[null, 0]) {
       final out = renderDisclosure(en, unknown);
-      expect(out, contains('We and our third-party vendors store'));
-      expect(out, isNot(contains('0 third-party')));
+      expect(out, contains('We and our partners store'));
+      expect(out, isNot(contains('0 partners')));
       expect(out, isNot(contains('{vendors}')));
       expect(out, isNot(contains('[[')));
     }
@@ -133,10 +133,10 @@ void main() {
   });
 
   test('vendor link label uses the same interpolation', () {
-    const label = 'See our [[{vendors} ]]vendors';
+    const label = 'See our [[{vendors} ]]partners';
     expect(const AppBannerCopy().vendors, label);
-    expect(renderDisclosure(label, 12), 'See our 12 vendors');
-    expect(renderDisclosure(label, null), 'See our vendors');
+    expect(renderDisclosure(label, 12), 'See our 12 partners');
+    expect(renderDisclosure(label, null), 'See our partners');
   });
 
   test('legitimate-interest statement is accurate', () {

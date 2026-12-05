@@ -69,7 +69,7 @@ class AppBannerCopy {
     this.customize = 'Customize',
     this.save = 'Save choices',
     this.poweredBy = 'Powered by Cookie Panda',
-    this.vendors = 'See our [[{vendors} ]]vendors',
+    this.vendors = 'See our [[{vendors} ]]partners',
     this.privacyChoices = 'Privacy choices',
     this.purposesLabel = 'Purposes',
     this.specialFeaturesLabel = 'Special features',
@@ -79,12 +79,11 @@ class AppBannerCopy {
 /// @see [AppBannerCopy.message]. Duplicated from `i18n.dart`'s `en` entry so it
 /// can be a `const` default here; the i18n test asserts they stay identical.
 const String layerOneDisclosure =
-    'We and our [[{vendors} ]]third-party vendors store and/or access '
-    'information on your device — such as cookies, device identifiers and IP '
-    'address — and process personal data (for example browsing data and unique '
-    'identifiers). Your choice applies to '
-    'this app only. You can withdraw or change your consent at any time, as '
-    'easily as you gave it, from Privacy choices.';
+    'We and our [[{vendors} ]]partners store and access information on your '
+    'device, such as cookies and device identifiers, and process personal data '
+    'like your IP address and browsing data, for the purposes below. Your '
+    'choice applies to this app only. You can change or withdraw it anytime in '
+    'Privacy choices.';
 
 /// TCF v2.2 policy checks #18/#22/#23/#26 — legitimate interest.
 ///
