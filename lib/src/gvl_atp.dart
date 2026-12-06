@@ -103,6 +103,9 @@ class GvlVendor {
   /// period discloses nothing at all (#19/#27).
   final Map<int, int> purposeRetention;
 
+  /// `dataRetention.specialPurposes` — per-special-purpose retention, in days.
+  final Map<int, int> specialPurposeRetention;
+
   /// Declared data-category ids (GVL `dataCategories`).
   final List<int> dataDeclaration;
 
@@ -123,6 +126,7 @@ class GvlVendor {
     this.deviceStorageDisclosureUrl,
     this.stdRetention,
     this.purposeRetention = const {},
+    this.specialPurposeRetention = const {},
     this.dataDeclaration = const [],
   });
 
@@ -274,14 +278,19 @@ Gvl parseGvl(Map<String, dynamic> json) {
     ids.add(id);
     final retention = value['dataRetention'];
     // Per-purpose retention — JSON keys are Strings, so parse them.
-    final perPurpose = <int, int>{};
-    if (retention is Map && retention['purposes'] is Map) {
-      (retention['purposes'] as Map).forEach((k, v) {
-        final pid = int.tryParse(k.toString());
-        final days = (v as num?)?.toInt();
-        if (pid != null && days != null) perPurpose[pid] = days;
-      });
+    Map<int, int> perId(String key) {
+      final out = <int, int>{};
+      if (retention is Map && retention[key] is Map) {
+        (retention[key] as Map).forEach((k, v) {
+          final pid = int.tryParse(k.toString());
+          final days = (v as num?)?.toInt();
+          if (pid != null && days != null) out[pid] = days;
+        });
+      }
+      return out;
     }
+
+    final perPurpose = perId('purposes');
     final urls = <GvlVendorUrl>[];
     final rawUrls = value['urls'];
     if (rawUrls is List) {
@@ -316,6 +325,7 @@ Gvl parseGvl(Map<String, dynamic> json) {
           ? (retention['stdRetention'] as num?)?.toInt()
           : null,
       purposeRetention: perPurpose,
+      specialPurposeRetention: perId('specialPurposes'),
       dataDeclaration: _ints(value['dataDeclaration']),
     );
     vendors.add(vendor);

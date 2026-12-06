@@ -134,10 +134,13 @@ void main() {
         (w) => w is Semantics && w.properties.value == 'Off',
       );
       expect(switchesOn, findsNothing);
+      // Purposes, special features and (0.4.9) one switch per vendor.
       expect(
         switchesOff,
         findsNWidgets(
-          tcfConsentGroups().length + tcfSpecialFeatureGroups().length,
+          tcfConsentGroups().length +
+              tcfSpecialFeatureGroups().length +
+              _vendors.length,
         ),
       );
     });
@@ -221,16 +224,17 @@ void main() {
 
       expect(find.text('Object to all legitimate interest'), findsOneWidget);
       expect(find.text(legitimateInterestNote), findsOneWidget);
-      // Vendor Two declares LI for purpose 8 only.
+      // Vendor Two declares LI for purpose 8 only: purpose 8's sub-row and
+      // (0.4.9) Vendor Two's own sub-row under its vendor row.
       expect(
         find.text('Legitimate interest — on unless you object'),
-        findsOneWidget,
+        findsNWidgets(2),
       );
       expect(
         find.byWidgetPredicate(
           (w) => w is Semantics && w.properties.value == 'On',
         ),
-        findsOneWidget,
+        findsNWidgets(2),
       );
 
       await _key(tester, LogicalKeyboardKey.arrowDown);

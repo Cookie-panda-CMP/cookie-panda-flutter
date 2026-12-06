@@ -40,6 +40,7 @@ export 'src/gpp.dart' show getAdParams, CookiePandaAdParams, buildGppString, Gpp
 export 'src/types.dart' show ConsentCategories;
 export 'src/app_config.dart';
 export 'src/gvl_atp.dart' show Gvl, GvlVendor;
+export 'src/vendor_storage.dart';
 export 'src/templates.dart';
 export 'src/consent.dart'
     show TcfSelection, ConsentStrings, buildConsentStrings;
@@ -488,7 +489,8 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
       );
 
   TcfSelection _fromGroups(Map<String, bool> groupState,
-      Map<String, bool> sfState, Map<String, bool> liGroupState) {
+      Map<String, bool> sfState, Map<String, bool> liGroupState,
+      [VendorChoices? vendorChoices]) {
     final purposes = <int>{};
     for (final g in _groups) {
       if (groupState[g.name] ?? false) purposes.addAll(g.purposeIds);
@@ -509,15 +511,29 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
         }
       }
     }
-    final vendorLI =
-        (_liMode && purposeLI.isNotEmpty) ? _liVendors : const <int>{};
-    // Vendors follow ad/analytics consent; ATP partners follow ad consent.
+    // Per-vendor choices from the vendor switches: consent only for the
+    // vendors switched on; legitimate interest for the LI vendors not
+    // objected to (and only while some purpose LI is still established).
+    final Set<int> vendorLI;
+    if (!_liMode || purposeLI.isEmpty) {
+      vendorLI = const <int>{};
+    } else if (vendorChoices != null) {
+      vendorLI = vendorChoices.legitimateInterest.intersection(_liVendors);
+    } else {
+      vendorLI = _liVendors;
+    }
     final hasAd = purposes.intersection(const {2, 3, 4, 5, 6, 11}).isNotEmpty;
     final hasAnalytics = purposes.intersection(const {7, 8, 9, 10}).isNotEmpty;
+    // Vendors: the ones switched on in the vendor list. (Without vendor
+    // choices — a host calling the templates' plain `onSave` — vendors
+    // follow ad/analytics consent, as before.) ATP partners follow ad consent.
+    final Set<int> vendors = vendorChoices != null
+        ? vendorChoices.consent.intersection(_allVendors)
+        : ((hasAd || hasAnalytics) ? _allVendors : const {});
     return TcfSelection(
       purposes: purposes,
       specialFeatures: sf,
-      vendors: (hasAd || hasAnalytics) ? _allVendors : const {},
+      vendors: vendors,
       acProviders: hasAd ? _allAtp : const {},
       purposeLI: purposeLI,
       vendorLI: vendorLI,
@@ -654,7 +670,12 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
         withLI: _liMode,
         onAcceptAll: () => _commit(_acceptAll()),
         onSave: (g, sf, li) => _commit(_fromGroups(g, sf, li)),
+        onSaveWithVendors: (g, sf, li, v) =>
+            _commit(_fromGroups(g, sf, li, v)),
         onBack: _backToLayer1,
+        storageLoader: _api.fetchVendorStorage,
+        apiBaseUrl: widget.apiBaseUrl,
+        locale: _localeStr,
       );
     }
     if (_stage == _Stage.customize) {
@@ -671,7 +692,11 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
         withLI: _liMode,
         onAcceptAll: () => _commit(_acceptAll()),
         onSave: (g, sf, li) => _commit(_fromGroups(g, sf, li)),
+        onSaveWithVendors: (g, sf, li, v) =>
+            _commit(_fromGroups(g, sf, li, v)),
         onBack: _backToLayer1,
+        storageLoader: _api.fetchVendorStorage,
+        locale: _localeStr,
       );
     }
     final custom = _customLayer1(context);

@@ -1,14 +1,17 @@
 /// Edge API client: fetch remote config, post consent.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' show Color;
 import 'package:http/http.dart' as http;
 
 import 'app_config.dart';
 import 'gpp.dart' show gppSectionsFor;
 import 'gvl_atp.dart';
+import 'vendor_storage.dart';
 
 // EU/EEA + UK + Switzerland — where the IAB TCF applies (mirrors the web SDK's
 // jurisdiction resolver, condensed).
@@ -246,6 +249,89 @@ class CookiePandaApi {
     if (res.statusCode != 200)
       throw Exception('atp fetch failed (${res.statusCode})');
     return parseAtp(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// Session cache of loaded device storage disclosures, by vendor id.
+  final Map<int, VendorStorageDisclosure> _storage = {};
+  final Map<int, Future<VendorStorageDisclosure>> _storageLoading = {};
+
+  /// Largest vendor disclosure read straight from the vendor (~512 KB).
+  static const int maxStorageDisclosureBytes = 512 * 1024;
+
+  /// The vendor's device storage disclosure, for the vendor details page.
+  ///
+  /// 1. The edge copy: `GET {baseUrl}/v1/vendor-storage/{id}.js` (JSON).
+  /// 2. If that fails (404, offline, bad JSON) and [directFallback] is on (the
+  ///    default everywhere except Flutter web, where the browser's CORS rules
+  ///    would block it): the vendor's own `deviceStorageDisclosureUrl`, https
+  ///    only, 8 s timeout, at most [maxStorageDisclosureBytes].
+  /// 3. Otherwise throws; the page shows "Couldn't load the storage list."
+  ///
+  /// Successful loads are cached for the session; failures are not, so
+  /// opening the page again retries.
+  Future<VendorStorageDisclosure> fetchVendorStorage(
+    GvlVendor vendor, {
+    bool? directFallback,
+  }) {
+    final cached = _storage[vendor.id];
+    if (cached != null) return Future.value(cached);
+    return _storageLoading.putIfAbsent(vendor.id, () async {
+      try {
+        final d = await _loadVendorStorage(
+          vendor,
+          directFallback ?? !kIsWeb,
+        );
+        _storage[vendor.id] = d;
+        return d;
+      } finally {
+        _storageLoading.remove(vendor.id);
+      }
+    });
+  }
+
+  Future<VendorStorageDisclosure> _loadVendorStorage(
+    GvlVendor vendor,
+    bool directFallback,
+  ) async {
+    Object? error;
+    try {
+      final uri = Uri.parse('$baseUrl/v1/vendor-storage/${vendor.id}.js');
+      return parseVendorStorage(await _getJson(uri));
+    } catch (e) {
+      error = e;
+    }
+    final direct = vendor.deviceStorageDisclosureUrl;
+    final uri = direct == null ? null : Uri.tryParse(direct.trim());
+    if (directFallback && uri != null && uri.scheme == 'https') {
+      return parseVendorStorage(await _getJson(uri));
+    }
+    throw Exception('vendor storage unavailable ($error)');
+  }
+
+  /// GET [uri] as JSON: 200 only, 8 s timeout, at most
+  /// [maxStorageDisclosureBytes] read.
+  Future<Object?> _getJson(Uri uri) async {
+    final res = await _http
+        .send(http.Request('GET', uri))
+        .timeout(const Duration(seconds: 8));
+    if (res.statusCode != 200) {
+      unawaited(res.stream.drain<void>().catchError((_) {}));
+      throw Exception('${res.statusCode} from $uri');
+    }
+    final len = res.contentLength;
+    if (len != null && len > maxStorageDisclosureBytes) {
+      unawaited(res.stream.drain<void>().catchError((_) {}));
+      throw Exception('too large ($len bytes) at $uri');
+    }
+    final bytes = <int>[];
+    await for (final chunk
+        in res.stream.timeout(const Duration(seconds: 8))) {
+      bytes.addAll(chunk);
+      if (bytes.length > maxStorageDisclosureBytes) {
+        throw Exception('too large at $uri');
+      }
+    }
+    return jsonDecode(utf8.decode(bytes, allowMalformed: true));
   }
 
   Future<void> recordConsent({

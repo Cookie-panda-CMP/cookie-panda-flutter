@@ -284,12 +284,17 @@ flutter test integration_test/iabtcf_keys_test.dart -d <device>   # on-device IA
 
 ## Current limitations
 
-- Mobile Customize shows **purpose groups** (Storage / Ads / Analytics) + special
-  features; a full per-vendor toggle list (like the web SDK) is on the roadmap.
+- Customize shows one row per IAB purpose, the special features and the vendor
+  list: a switch per vendor (off until chosen; "Allow all vendors" / "Allow no
+  vendors") and a details page per vendor with every TCF disclosure and the
+  vendor's device storage list (loaded from the edge, else from the vendor's
+  own disclosure URL). On TV the links are QR codes; on the phone they open the
+  system browser.
 - On TV (`tv: true`), "Manage options" opens a TV-native Customize screen
   (`TvCustomizeTemplate`) in the banner colors and `behavior.button_shape`,
   driven by the remote: Up/Down move, Left/Right within a button row, OK
-  switches, Back returns to layer 1.
+  switches, Back returns to layer 1. On a vendor row, Right moves to
+  `Details ›` and OK opens the vendor's details page; Back returns to the row.
 - No IFA (IDFA/AAID) collection or ATT prompt — the app owns the system prompts;
   the SDK owns consent. `subject_id` is a per-install UUID.
 - Consent-only model (no legitimate-interest claims) → Reject-all is full parity.

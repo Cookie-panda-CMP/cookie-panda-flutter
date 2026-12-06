@@ -1,6 +1,6 @@
 name: cookie_panda
 description: Cookie Panda consent banner SDK for Flutter (iOS, Android, Android TV). Drop-in consent flow with IAB TCF v2.2 storage.
-version: 0.4.8
+version: 0.4.9
 homepage: https://cookiepanda.app
 repository: https://github.com/Cookie-panda-CMP/cookie-panda-flutter
 
@@ -14,6 +14,9 @@ dependencies:
   http: ^1.2.0
   meta: ^1.11.0
   shared_preferences: ^2.3.2
+  # Opens the vendor privacy-policy / legitimate-interest links on the phone
+  # vendor details page in the system browser.
+  url_launcher: ^6.3.0
   # Direct dep so inapp_keys.dart can import the Android options class and
   # force the legacy SharedPreferences backend (IABTCF_* keys must land in the
   # default shared_prefs file that ad SDKs read, not DataStore).
@@ -25,5 +28,6 @@ dev_dependencies:
   flutter_lints: ^4.0.0
 
 flutter:
-  # Pure Dart for now: no native channels, no asset bundling.
+  # No asset bundling and no platform channels of our own; the only plugins are
+  # shared_preferences and url_launcher (vendor links, 0.4.9).
   # Native ATT (iOS) + IDFA / AAID detection comes in v0.2 via platform channels.

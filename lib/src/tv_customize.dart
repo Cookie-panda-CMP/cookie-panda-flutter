@@ -19,6 +19,7 @@ class _TvLook {
   /// and the layer-1 card.
   final double btnR, boxR, rowR, trackR, cardR;
   final bool pill;
+  final ButtonShape shape;
 
   const _TvLook._({
     required this.bg,
@@ -35,10 +36,39 @@ class _TvLook {
     required this.trackR,
     required this.cardR,
     required this.pill,
+    required this.shape,
   });
 
   /// A button's corner radius at [height] TV px: a pill is fully round.
   double buttonRadius(double height) => pill ? height / 2 : btnR;
+
+  /// Stronger hairline: tag borders.
+  Color get line2 => fg.withValues(alpha: 0.2);
+
+  /// Vendor initials badge of [size]: a circle (pill), 12 (rounded), 2
+  /// (square).
+  double logoRadius(double size) => switch (shape) {
+        ButtonShape.pill => size / 2,
+        ButtonShape.rounded => 12,
+        ButtonShape.square => 2,
+      };
+
+  /// Tags and chips: 999 (pill), 8 (rounded), 0 (square).
+  double get tagR => switch (shape) {
+        ButtonShape.pill => 999,
+        ButtonShape.rounded => 8,
+        ButtonShape.square => 0,
+      };
+
+  /// QR code tile: 12 (pill), 8 (rounded), 0 (square).
+  double get qrR => switch (shape) {
+        ButtonShape.pill => 12,
+        ButtonShape.rounded => 8,
+        ButtonShape.square => 0,
+      };
+
+  /// Purpose badges (24 px): 7, or 2 when square.
+  double get dotR => shape == ButtonShape.square ? 2 : 7;
 
   factory _TvLook.of(AppBannerConfig config) {
     final t = config.theme;
@@ -63,6 +93,7 @@ class _TvLook {
       trackR: trackR,
       cardR: cardR,
       pill: config.buttonShape == ButtonShape.pill,
+      shape: config.buttonShape,
     );
   }
 }
@@ -104,10 +135,26 @@ class TvCustomizeTemplate extends StatefulWidget {
     Map<String, bool> sfState,
     Map<String, bool> liGroupState,
   ) onSave;
+
+  /// Save with the per-vendor choices (the vendor switches). When set it is
+  /// called instead of [onSave].
+  final CustomizeSaveWithVendors? onSaveWithVendors;
   final VoidCallback onAcceptAll;
 
   /// Back to layer 1 (system Back / the remote's Back key).
   final VoidCallback? onBack;
+
+  /// Loads a vendor's device storage disclosure for its details page. `null`
+  /// shows the storage list as unavailable (with its address).
+  final VendorStorageLoader? storageLoader;
+
+  /// Edge base URL for the vendor QR codes
+  /// (`{apiBaseUrl}/v1/vendor-qr/{id}/{kind}.png`). `null` = addresses as
+  /// text only.
+  final String? apiBaseUrl;
+
+  /// UI language (picks the vendor's URLs and the QR code's language).
+  final String locale;
 
   const TvCustomizeTemplate({
     super.key,
@@ -123,16 +170,68 @@ class TvCustomizeTemplate extends StatefulWidget {
     this.partnerCount = 0,
     this.openVendorList = false,
     this.withLI = false,
+    this.onSaveWithVendors,
+    this.storageLoader,
+    this.apiBaseUrl,
+    this.locale = 'en',
   });
 
   /// The remote key hint at the end of the header's button row.
   static const String keyHint = '↑ ↓ Move · OK Switch · Back Return';
 
+  /// The hint while a vendor row (or its Details button) is focused.
+  static const String vendorKeyHint =
+      '↑ ↓ Move · OK Switch · → Details · Back Return';
+
   @override
   State<TvCustomizeTemplate> createState() => _TvCustomizeTemplateState();
 }
 
-class _TvCustomizeTemplateState extends State<TvCustomizeTemplate> {
+class _TvCustomizeTemplateState extends State<TvCustomizeTemplate>
+    with _VendorChoicesState<TvCustomizeTemplate> {
+  @override
+  List<GvlVendor> get vendorList => widget.vendors;
+  @override
+  bool get vendorLiMode => widget.withLI;
+  @override
+  VendorStorageLoader? get vendorStorageLoader => widget.storageLoader;
+
+  /// The vendor whose details page is open (index into the vendors).
+  int? _detail;
+
+  void _openDetail(int i) {
+    setState(() => _detail = i);
+  }
+
+  /// Back to the list, on that vendor's row.
+  void _closeDetail() {
+    final i = _detail;
+    setState(() => _detail = null);
+    if (i == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final n = _node('v:$i');
+      n.requestFocus();
+      _reveal(n, animate: false);
+    });
+  }
+
+  void _save() {
+    final withVendors = widget.onSaveWithVendors;
+    if (withVendors != null) {
+      withVendors(_groups, _sf, _liState, vendorChoices);
+    } else {
+      widget.onSave(_groups, _sf, _liState);
+    }
+  }
+
+  String? _qrUrl(GvlVendor v, String kind) {
+    final base = widget.apiBaseUrl;
+    if (base == null || base.isEmpty) return null;
+    final lang = widget.locale.toLowerCase().split(RegExp('[-_]')).first;
+    return '$base/v1/vendor-qr/${v.id}/$kind.png'
+        '?lang=${Uri.encodeQueryComponent(lang)}';
+  }
   // Same state and defaults as the phone screen: nothing pre-ticked for
   // consent (#21); legitimate interest on until objected to.
   late final Map<String, bool> _groups = {
@@ -312,6 +411,36 @@ class _TvCustomizeTemplateState extends State<TvCustomizeTemplate> {
     // The screen is full-bleed, so the window size is the layout size.
     final size = MediaQuery.sizeOf(context);
     _u = (size.width > 0 ? size.width : 960) / 1920;
+
+    final detail = _detail;
+    if (detail != null && detail < widget.vendors.length) {
+      final v = widget.vendors[detail];
+      return _wrapBack(
+        Material(
+          color: look.bg,
+          child: _TvVendorDetails(
+            key: ValueKey('cp-tv-vendor-${v.id}'),
+            look: look,
+            u: _u,
+            facts: VendorFacts.of(
+              v,
+              names: widget.gvlNames,
+              locale: widget.locale,
+            ),
+            consentOn: vendorOn[v.id] ?? false,
+            showLi: liVendorIds.contains(v.id),
+            liOn: vendorLiOn[v.id] ?? true,
+            onToggleConsent: () =>
+                setState(() => vendorOn[v.id] = !(vendorOn[v.id] ?? false)),
+            onToggleLi: () =>
+                setState(() => vendorLiOn[v.id] = !(vendorLiOn[v.id] ?? true)),
+            onClose: _closeDetail,
+            storage: storageFor(v),
+            qrUrl: (kind) => _qrUrl(v, kind),
+          ),
+        ),
+      );
+    }
     lines.add(['accept', 'save']);
     final listChildren = _listChildren(look, lines);
     _lines = lines;
@@ -345,18 +474,10 @@ class _TvCustomizeTemplateState extends State<TvCustomizeTemplate> {
                 u: _u,
                 node: _node('save'),
                 label: c.save,
-                onPressed: () => widget.onSave(_groups, _sf, _liState),
+                onPressed: _save,
               ),
               SizedBox(width: p(24)),
-              Expanded(
-                child: Text(
-                  TvCustomizeTemplate.keyHint,
-                  textAlign: TextAlign.end,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: p(18), color: look.muted),
-                ),
-              ),
+              Expanded(child: _keyHint(look)),
             ],
           ),
           SizedBox(height: p(24)),
@@ -388,14 +509,64 @@ class _TvCustomizeTemplateState extends State<TvCustomizeTemplate> {
         child: screen,
       ),
     );
+    return _wrapBack(page);
+  }
+
+  /// System Back / the remote's Back: closes the vendor details page, else
+  /// returns to layer 1.
+  Widget _wrapBack(Widget page) {
     final back = widget.onBack;
-    if (back == null) return page;
+    if (back == null && _detail == null) return page;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) back();
+        if (didPop) return;
+        if (_detail != null) {
+          _closeDetail();
+        } else {
+          back?.call();
+        }
       },
       child: page,
+    );
+  }
+
+  /// `↑ ↓ Move · OK Switch · Back Return`, with `→ Details` while a vendor
+  /// row or its Details button is focused.
+  Widget _keyHint(_TvLook look) {
+    final style = TextStyle(fontSize: p(18), color: look.muted);
+    return ListenableBuilder(
+      listenable: FocusManager.instance,
+      builder: (context, _) {
+        final label = FocusManager.instance.primaryFocus?.debugLabel ?? '';
+        final onVendor =
+            label.startsWith('cp-tv-v:') || label.startsWith('cp-tv-vd:');
+        if (!onVendor) {
+          return Text(
+            TvCustomizeTemplate.keyHint,
+            textAlign: TextAlign.end,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+          );
+        }
+        return Text.rich(
+          TextSpan(
+            children: [
+              const TextSpan(text: '↑ ↓ Move · OK Switch · '),
+              TextSpan(
+                text: '→ Details',
+                style: TextStyle(color: look.fg, fontWeight: FontWeight.w600),
+              ),
+              const TextSpan(text: ' · Back Return'),
+            ],
+          ),
+          textAlign: TextAlign.end,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        );
+      },
     );
   }
 
@@ -424,6 +595,7 @@ class _TvCustomizeTemplateState extends State<TvCustomizeTemplate> {
                   for (final g in liGroups) {
                     _liState[g.name] = false;
                   }
+                  setAllVendorLi(false);
                 }),
               ),
               SizedBox(width: p(16)),
@@ -436,6 +608,7 @@ class _TvCustomizeTemplateState extends State<TvCustomizeTemplate> {
                   for (final g in liGroups) {
                     _liState[g.name] = true;
                   }
+                  setAllVendorLi(true);
                 }),
               ),
             ],
@@ -506,23 +679,58 @@ class _TvCustomizeTemplateState extends State<TvCustomizeTemplate> {
     }
     out.add(_box(look, sfRows));
 
-    // Vendors — read-only disclosure rows (#17/#24/#27/#28); vendor consent
-    // follows the purposes, as on the phone screen. Always listed on TV, and
-    // each row is focusable so the remote can scroll through them.
+    // Vendors — a switch per vendor (consent, off until chosen) with a
+    // one-line summary; every TCF disclosure (#17/#19/#24/#26/#27/#28) is on
+    // the vendor's details page (Right → Details ›, OK).
     out.add(_caption(look, 'Vendors (${widget.vendorCount})'));
     if (widget.vendors.isNotEmpty) {
+      lines.add(['v-all', 'v-none']);
+      out.add(
+        Padding(
+          padding: EdgeInsets.only(bottom: p(16)),
+          child: Row(
+            children: [
+              _TvActionButton(
+                look: look,
+                u: _u,
+                node: _node('v-all'),
+                label: 'Allow all vendors',
+                onPressed: () => setAllVendors(true),
+              ),
+              SizedBox(width: p(16)),
+              _TvActionButton(
+                look: look,
+                u: _u,
+                node: _node('v-none'),
+                label: 'Allow no vendors',
+                onPressed: () => setAllVendors(false),
+              ),
+            ],
+          ),
+        ),
+      );
+      final liIds = liVendorIds;
       final vendorRows = <Widget>[];
       for (var i = 0; i < widget.vendors.length; i++) {
         final v = widget.vendors[i];
-        lines.add(['v:$i']);
-        vendorRows.add(
-          _toggleRow(
-            look,
-            key: 'v:$i',
-            name: v.name,
-            description: v.disclosureNamed(names: widget.gvlNames),
-          ),
-        );
+        lines.add(['v:$i', 'vd:$i']);
+        vendorRows.add(_vendorRow(look, i, v));
+        // consent-li: the vendor's legitimate-interest OBJECT control.
+        if (liIds.contains(v.id)) {
+          lines.add(['vli:$i']);
+          vendorRows.add(
+            _toggleRow(
+              look,
+              key: 'vli:$i',
+              name: 'Legitimate interest — on unless you object',
+              sub: true,
+              on: vendorLiOn[v.id] ?? true,
+              onToggle: () => setState(
+                () => vendorLiOn[v.id] = !(vendorLiOn[v.id] ?? true),
+              ),
+            ),
+          );
+        }
       }
       out.add(_box(look, vendorRows));
     }
@@ -543,6 +751,133 @@ class _TvCustomizeTemplateState extends State<TvCustomizeTemplate> {
       ),
     );
     return out;
+  }
+
+  /// A vendor row: initials · name + summary · [Legitimate interest tag] ·
+  /// `Details ›` · switch. OK on the row switches the vendor; Right focuses
+  /// Details (OK opens the details page); Left goes back to the row.
+  Widget _vendorRow(_TvLook look, int i, GvlVendor v) {
+    final on = vendorOn[v.id] ?? false;
+    final name = v.name.trim();
+    return _TvFocusable(
+      node: _node('v:$i'),
+      onActivate: () => setState(() => vendorOn[v.id] = !on),
+      // Focused = the row or its Details button.
+      builder: (focused) {
+        final radius = BorderRadius.circular(p(look.rowR));
+        return Container(
+          decoration: BoxDecoration(
+            color: focused ? look.focusBg : null,
+            borderRadius: radius,
+          ),
+          foregroundDecoration: focused
+              ? BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(color: look.primary, width: p(3)),
+                )
+              : null,
+          padding: EdgeInsets.symmetric(horizontal: p(24), vertical: p(18)),
+          child: Row(
+            children: [
+              _VendorBadge(
+                name: name,
+                size: p(52),
+                fontSize: p(19),
+                radius: p(look.logoRadius(52)),
+                fill: look.line,
+                color: look.fg,
+              ),
+              SizedBox(width: p(22)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: p(22),
+                        fontWeight: FontWeight.w600,
+                        height: 1.3,
+                        color: look.fg,
+                      ),
+                    ),
+                    SizedBox(height: p(5)),
+                    Text(
+                      vendorSummaryLine(v),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: p(17), color: look.muted),
+                    ),
+                  ],
+                ),
+              ),
+              if (v.legIntPurposes.isNotEmpty) ...[
+                SizedBox(width: p(20)),
+                Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: p(12),
+                    vertical: p(5),
+                  ),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: look.line2, width: p(1.5)),
+                    borderRadius: BorderRadius.circular(p(look.tagR)),
+                  ),
+                  child: Text(
+                    'Legitimate interest',
+                    style: TextStyle(
+                      fontSize: p(15),
+                      fontWeight: FontWeight.w600,
+                      color: look.muted,
+                    ),
+                  ),
+                ),
+              ],
+              SizedBox(width: p(20)),
+              _TvFocusable(
+                node: _node('vd:$i'),
+                onActivate: () => _openDetail(i),
+                builder: (f) => Semantics(
+                  button: true,
+                  label: 'Details for $name',
+                  excludeSemantics: true,
+                  child: Container(
+                    height: p(44),
+                    padding: EdgeInsets.symmetric(horizontal: p(20)),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: f ? look.primary : null,
+                      border: Border.all(
+                        color: f ? look.primary : Colors.transparent,
+                        width: p(2),
+                      ),
+                      borderRadius:
+                          BorderRadius.circular(p(look.buttonRadius(44))),
+                    ),
+                    child: Text(
+                      'Details ›',
+                      style: TextStyle(
+                        fontSize: p(19),
+                        fontWeight: FontWeight.w600,
+                        color: f ? look.primaryText : look.fg,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(width: p(22)),
+              Semantics(
+                toggled: on,
+                value: on ? 'On' : 'Off',
+                label: 'Allow $name',
+                child: _TvSwitch(look: look, u: _u, on: on),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   Widget _caption(_TvLook look, String text) => Padding(

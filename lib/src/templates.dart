@@ -10,13 +10,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 
+import 'package:url_launcher/url_launcher.dart';
+
 import 'app_config.dart';
 import 'gvl_atp.dart';
 import 'layer1_disclosure.dart';
 import 'i18n.dart' show renderDisclosure;
+import 'vendor_format.dart';
+import 'vendor_storage.dart';
 
 part 'tv_banner.dart';
 part 'tv_customize.dart';
+part 'tv_vendor_details.dart';
+part 'vendor_details.dart';
 
 class _Logo extends StatelessWidget {
   final Color bg;
@@ -288,12 +294,27 @@ class MobileCustomizeTemplate extends StatefulWidget {
   final bool withLI;
   final void Function(Map<String, bool> groupState, Map<String, bool> sfState,
       Map<String, bool> liGroupState) onSave;
+
+  /// Save with the per-vendor choices (the vendor switches). When set it is
+  /// called instead of [onSave].
+  final CustomizeSaveWithVendors? onSaveWithVendors;
   final VoidCallback onAcceptAll;
 
   /// Back to layer 1. When set, the header shows a back arrow and the system
   /// Back (phone gesture, TV remote) returns to layer 1 instead of popping the
   /// host route.
   final VoidCallback? onBack;
+
+  /// Loads a vendor's device storage disclosure for its details page. `null`
+  /// shows the storage list as unavailable (with the link to it).
+  final VendorStorageLoader? storageLoader;
+
+  /// UI language (picks the vendor's privacy-policy URL).
+  final String locale;
+
+  /// Opens the privacy-policy / legitimate-interest / storage links. Default:
+  /// the system browser.
+  final VendorLinkOpener openLink;
 
   const MobileCustomizeTemplate({
     super.key,
@@ -302,6 +323,7 @@ class MobileCustomizeTemplate extends StatefulWidget {
     required this.specialFeatures,
     required this.onSave,
     required this.onAcceptAll,
+    this.onSaveWithVendors,
     this.onBack,
     this.vendors = const [],
     this.gvlNames = const GvlNames(),
@@ -309,6 +331,9 @@ class MobileCustomizeTemplate extends StatefulWidget {
     this.partnerCount = 0,
     this.openVendorList = false,
     this.withLI = false,
+    this.storageLoader,
+    this.locale = 'en',
+    this.openLink = openVendorLink,
   });
 
   @override
@@ -316,7 +341,54 @@ class MobileCustomizeTemplate extends StatefulWidget {
       _MobileCustomizeTemplateState();
 }
 
-class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
+class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate>
+    with _VendorChoicesState<MobileCustomizeTemplate> {
+  @override
+  List<GvlVendor> get vendorList => widget.vendors;
+  @override
+  bool get vendorLiMode => widget.withLI;
+  @override
+  VendorStorageLoader? get vendorStorageLoader => widget.storageLoader;
+
+  /// The vendor whose details page is open (index into the vendors).
+  int? _detail;
+  final ScrollController _list = ScrollController();
+  double _listOffset = 0;
+
+  @override
+  void dispose() {
+    _list.dispose();
+    super.dispose();
+  }
+
+  void _openDetail(int i) {
+    if (_list.hasClients) _listOffset = _list.offset;
+    setState(() => _detail = i);
+  }
+
+  void _closeDetail() {
+    setState(() => _detail = null);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _list.hasClients) {
+        _list.jumpTo(
+          _listOffset.clamp(
+            _list.position.minScrollExtent,
+            _list.position.maxScrollExtent,
+          ),
+        );
+      }
+    });
+  }
+
+  void _save() {
+    final withVendors = widget.onSaveWithVendors;
+    if (withVendors != null) {
+      withVendors(_groups, _sf, _liState, vendorChoices);
+    } else {
+      widget.onSave(_groups, _sf, _liState);
+    }
+  }
+
   late final Map<String, bool> _groups = {
     for (final g in widget.groups) g.name: g.defaultOn,
   };
@@ -348,6 +420,28 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
   Widget build(BuildContext context) {
     final t = widget.config.theme;
     final c = widget.config.copy;
+    final look = _TvLook.of(widget.config);
+    final detail = _detail;
+    if (detail != null && detail < widget.vendors.length) {
+      final v = widget.vendors[detail];
+      return _PhoneVendorDetails(
+        key: ValueKey('cp-vendor-${v.id}'),
+        look: look,
+        facts: VendorFacts.of(
+          v,
+          names: widget.gvlNames,
+          locale: widget.locale,
+        ),
+        consentOn: vendorOn[v.id] ?? false,
+        showLi: liVendorIds.contains(v.id),
+        liOn: vendorLiOn[v.id] ?? true,
+        onConsent: (on) => setState(() => vendorOn[v.id] = on),
+        onLi: (on) => setState(() => vendorLiOn[v.id] = on),
+        onClose: _closeDetail,
+        storage: storageFor(v),
+        openLink: widget.openLink,
+      );
+    }
     final screen = Material(
       color: t.surface,
       child: SafeArea(
@@ -383,6 +477,7 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
             Divider(height: 1, color: t.border),
             Expanded(
               child: ListView(
+                controller: _list,
                 padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
                 children: [
                   if (widget.withLI) ...[
@@ -400,12 +495,14 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
                           onTap: () => setState(() {
                                 for (final g in _liGroups)
                                   _liState[g.name] = false;
+                                setAllVendorLi(false);
                               })),
                       const SizedBox(width: 16),
                       _link('Allow all LI', t,
                           onTap: () => setState(() {
                                 for (final g in _liGroups)
                                   _liState[g.name] = true;
+                                setAllVendorLi(true);
                               })),
                     ]),
                     const SizedBox(height: 6),
@@ -454,10 +551,39 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
                               height: 1.4,
                               color: t.text.withValues(alpha: 0.6))),
                     ),
-                  // TCF v2.2 vendor disclosures (#17/#24/#27/#28): legal bases,
-                  // device-storage duration, retention, data categories.
-                  if (_vendorsOpen)
-                    for (final v in widget.vendors) _vendorRow(t, v),
+                  // The vendor list: a switch per vendor (consent, off until
+                  // chosen) and a details page per vendor with every TCF
+                  // disclosure (#17/#19/#24/#26/#27/#28).
+                  if (_vendorsOpen && widget.vendors.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 14, bottom: 8),
+                      child: Wrap(
+                        spacing: 16,
+                        children: [
+                          _link('Allow all vendors', t,
+                              onTap: () => setAllVendors(true)),
+                          _link('Allow no vendors', t,
+                              onTap: () => setAllVendors(false)),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        color: look.tint,
+                        borderRadius: BorderRadius.circular(look.boxR),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var i = 0; i < widget.vendors.length; i++) ...[
+                            if (i > 0) Container(height: 1, color: look.line),
+                            _vendorRow(look, i, widget.vendors[i]),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -479,7 +605,7 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
                     child: _OutlineButton(
                       t: t,
                       label: c.save,
-                      onPressed: () => widget.onSave(_groups, _sf, _liState),
+                      onPressed: _save,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -516,29 +642,75 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
     );
   }
 
-  /// A read-only vendor disclosure row. Vendor-level consent on Flutter follows
-  /// the purpose groups (see `_fromGroups`), so this list discloses rather than
-  /// toggles — but every field the TCF requires is on screen.
-  Widget _vendorRow(AppBannerTheme t, GvlVendor v) {
-    final meta = v.disclosureNamed(names: widget.gvlNames);
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(v.name,
-              style: TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.w500, color: t.text)),
-          if (meta.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(meta,
-                  style: TextStyle(
-                      fontSize: 11,
-                      height: 1.35,
-                      color: t.text.withValues(alpha: 0.5))),
+  /// A vendor row: initials, name, the one-line summary, `›` and the consent
+  /// switch. Tapping the row (anywhere but the switch) opens its details page.
+  Widget _vendorRow(_TvLook look, int i, GvlVendor v) {
+    final on = vendorOn[v.id] ?? false;
+    final name = v.name.trim();
+    return InkWell(
+      onTap: () => _openDetail(i),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 4, 10),
+        child: Row(
+          children: [
+            _VendorBadge(
+              name: name,
+              size: 40,
+              fontSize: 15,
+              radius: look.logoRadius(40),
+              fill: look.line,
+              color: look.fg,
             ),
-        ],
+            const SizedBox(width: 12),
+            Expanded(
+              child: Semantics(
+                button: true,
+                hint: 'Opens the details',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                        color: look.fg,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      vendorSummaryLine(v),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.3,
+                        color: look.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            ExcludeSemantics(
+              child: Text(
+                '›',
+                style: TextStyle(fontSize: 22, color: look.muted),
+              ),
+            ),
+            Semantics(
+              label: 'Allow $name',
+              child: _phoneSwitch(
+                look,
+                value: on,
+                onChanged: (v2) => setState(() => vendorOn[v.id] = v2),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

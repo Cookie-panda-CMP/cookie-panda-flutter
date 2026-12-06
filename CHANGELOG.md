@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.9
+
+- **Per-vendor consent.** A switch per vendor (off until chosen) on the phone
+  and TV vendor lists, "Allow all vendors" / "Allow no vendors", and the same
+  switch on each vendor's details page. Save sends exactly the switched-on
+  vendors to the TC string's `vendorConsents` (before: every vendor as soon as
+  any ad or analytics purpose was on). Accept all = every disclosed vendor, as
+  before. In consent-li mode each LI vendor also gets an object switch.
+- **Vendor details page** (TV: full screen with QR cards; phone: a full screen
+  with links that open the browser): consent and legitimate-interest purposes
+  (real IAB ids), special purposes, features, special features, storage
+  (cookie age, retention, refresh, other storage, per-purpose retention), data
+  categories, privacy policy, legitimate-interest claim, and the vendor's
+  device storage list, loaded lazily from the edge
+  (`/v1/vendor-storage/{id}.js`), else the vendor's own disclosure URL.
+- **Cleaner vendor list:** initials, name and a one-line summary per vendor
+  (`7 purposes · cookies up to 13 months · keeps data 13 months`); the old
+  disclosure text block moved to the details page. TV remote: Right →
+  `Details ›`, OK opens it, Back returns to the row.
+- New dependency `url_launcher`. See `changelog/0.4.9.md`.
+
 ## 0.4.8
 
 - **TV opens on Accept all** (`TvSettings.initialFocus` default `accept`, was `manage`), and a custom TV banner gets the TV colors (`background` / `text`, not the `_dark` ones).
