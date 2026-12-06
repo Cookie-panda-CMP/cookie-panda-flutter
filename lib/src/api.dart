@@ -78,6 +78,12 @@ class RemoteConfig {
   /// controls and emit PurposesLITransparency + VendorLegitimateInterest.
   final bool liMode;
 
+  /// Top-level `custom_ui_allowed` in /v1/config: the tenant has the
+  /// Enterprise `custom_banner` feature and has not switched it off in the
+  /// dashboard. Only then does `CookiePandaScope.bannerBuilder` draw layer 1.
+  /// Missing = false.
+  final bool customUiAllowed;
+
   const RemoteConfig({
     this.banner = const AppBannerConfig(),
     this.translations = const {},
@@ -91,6 +97,7 @@ class RemoteConfig {
     this.gvlUrl,
     this.vendorIds = const {},
     this.liMode = false,
+    this.customUiAllowed = false,
   });
 
   factory RemoteConfig.fromJson(Map<String, dynamic> json) {
@@ -187,6 +194,7 @@ class RemoteConfig {
           .map((n) => n.toInt())
           .toSet(),
       liMode: compliance['tcf_mode'] == 'consent-li',
+      customUiAllowed: json['custom_ui_allowed'] == true,
     );
   }
 }

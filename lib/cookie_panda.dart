@@ -26,6 +26,7 @@ import 'src/aap/dma_consent.dart';
 import 'src/api.dart';
 import 'src/app_config.dart';
 import 'src/consent.dart';
+import 'src/custom_banner.dart';
 import 'src/gvl_atp.dart';
 import 'src/i18n.dart';
 import 'src/gpp.dart';
@@ -43,6 +44,13 @@ export 'src/templates.dart';
 export 'src/consent.dart'
     show TcfSelection, ConsentStrings, buildConsentStrings;
 export 'src/aap/dma_consent.dart' show DmaConsent;
+export 'src/custom_banner.dart'
+    show
+        CustomBannerBuilder,
+        CustomBannerContent,
+        CustomBannerActions,
+        CustomBannerColors,
+        CustomBannerQr;
 export 'src/aap/aap_forwarder.dart'
     show AapAdapter, FunctionAapAdapter, AapForwarder;
 
@@ -129,6 +137,20 @@ class CookiePandaScope extends StatefulWidget {
   /// `true` — see `_takeFocus`.
   final ValueChanged<bool>? onSurfaceChange;
 
+  /// Enterprise: draw layer 1 yourself ("bring your own banner").
+  ///
+  /// Used only when the loaded config says `custom_ui_allowed: true` (the
+  /// tenant has the `custom_banner` feature and has not switched it off in the
+  /// dashboard). Otherwise, or when the config could not be loaded, the SDK
+  /// shows its built-in banner and logs one warning. If this builder throws,
+  /// the SDK falls back to the built-in banner for the rest of the session.
+  ///
+  /// The builder replaces only layer 1, on the phone and the TV scope alike.
+  /// Customize and the vendor link open the SDK's own layer 2, and Back returns
+  /// to your layer 1. Every decision goes through the SDK's commit path. See
+  /// the README ("Your own banner") for the rules the drawing must follow.
+  final CustomBannerBuilder? bannerBuilder;
+
   const CookiePandaScope({
     super.key,
     required this.child,
@@ -145,6 +167,7 @@ class CookiePandaScope extends StatefulWidget {
     this.coppaMinAge = 13,
     this.resurfaceControl = true,
     this.onSurfaceChange,
+    this.bannerBuilder,
   });
 
   @override
@@ -189,6 +212,16 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
   /// `null` while the GVL hasn't landed, so the copy omits the count clause
   /// instead of claiming "0 vendors".
   int? get _vendorCount => _allVendors.isEmpty ? null : _allVendors.length;
+
+  /// The custom builder threw once: use the built-in layer 1 from now on.
+  bool _customFailed = false;
+
+  /// "Not allowed" is logged once per scope, not on every rebuild.
+  bool _warnedCustomNotAllowed = false;
+
+  /// The layer 1 the user saw in this surfacing was the app's own. Tags the
+  /// consent record's user agent (`; custom-ui`) so audits can tell.
+  bool _customLayer1Shown = false;
 
   @override
   void initState() {
@@ -414,7 +447,7 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
         gppString: gpp.gppString,
         gppSid: gpp.sectionIds,
         source: widget.tv ? 'ctv' : 'mobile',
-        userAgent: _userAgent(),
+        userAgent: _userAgent(customUi: _customLayer1Shown),
       );
     } catch (_) {
       /* offline → kept locally, retried next launch */
@@ -486,21 +519,122 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     );
   }
 
-  String _userAgent() {
+  String _userAgent({bool customUi = false}) {
+    String? os;
     try {
-      return 'CookiePanda-Flutter/0.2 (${Platform.operatingSystem})';
-    } catch (_) {
-      return 'CookiePanda-Flutter/0.2';
-    }
+      os = Platform.operatingSystem;
+    } catch (_) {}
+    final parts = [if (os != null) os, if (customUi) 'custom-ui'];
+    return parts.isEmpty
+        ? 'CookiePanda-Flutter/0.2'
+        : 'CookiePanda-Flutter/0.2 (${parts.join('; ')})';
   }
 
   /// Open layer 2 landing on the vendor list (TCF v2.2 policy check #6).
-  void _showVendors() => setState(() {
-        _openVendorList = true;
-        _stage = _Stage.customize;
-      });
+  void _showVendors() {
+    setState(() {
+      _openVendorList = true;
+      _stage = _Stage.customize;
+    });
+    _refocusOnTv();
+  }
 
-  Widget _overlay() {
+  void _openCustomize() {
+    setState(() {
+      _openVendorList = false;
+      _stage = _Stage.customize;
+    });
+    _refocusOnTv();
+  }
+
+  /// Layer 2 → layer 1 (the built-in one or the app's own).
+  void _backToLayer1() {
+    if (_stage != _Stage.customize) return;
+    setState(() {
+      _openVendorList = false;
+      _stage = _Stage.firstSurface;
+    });
+    _refocusOnTv();
+  }
+
+  /// Switching between layer 1 and layer 2 disposes the focused control; on a
+  /// D-pad there would be nothing focused, so step into the new screen.
+  void _refocusOnTv() {
+    if (!widget.tv) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _surfaced) _takeFocus();
+    });
+  }
+
+  /// The app's own layer 1, or `null` to show the built-in one (no builder,
+  /// not allowed by the config, or the builder threw).
+  Widget? _customLayer1(BuildContext context) {
+    final builder = widget.bannerBuilder;
+    if (builder == null || _customFailed) return null;
+    if (!_remote.customUiAllowed) {
+      if (!_warnedCustomNotAllowed) {
+        _warnedCustomNotAllowed = true;
+        debugPrint(customBannerNotAllowedWarning);
+      }
+      return null;
+    }
+    final content = buildCustomBannerContent(
+      config: _config,
+      tcf: _remote.tcfApplies,
+      tv: widget.tv,
+      reopened: _decided,
+      locale: _localeStr,
+      vendorCount: _vendorCount,
+      hasVendorList: _vendorRecords.isNotEmpty,
+      gvlNames: _gvlNames,
+    );
+    // Actions are no-ops once layer 1 is gone, so a stale closure (a double
+    // tap, a late callback) can never record a second decision.
+    void onLayer1(void Function() f) {
+      if (mounted && _stage == _Stage.firstSurface) f();
+    }
+
+    final actions = CustomBannerActions(
+      acceptAll: () => onLayer1(() => _commit(_acceptAll())),
+      rejectAll: () => onLayer1(() => _commit(TcfSelection.rejectAll())),
+      customize: () => onLayer1(_openCustomize),
+      showVendors: () => onLayer1(() {
+        if (_vendorRecords.isEmpty) {
+          debugPrint('CookiePanda: showVendors() ignored, no vendor list');
+          return;
+        }
+        _showVendors();
+      }),
+      close: () => onLayer1(() {
+        if (_decided) {
+          // Reopened from Privacy choices: keep the stored decision.
+          setState(() => _stage = _Stage.hidden);
+        } else {
+          _commit(TcfSelection.rejectAll());
+        }
+      }),
+    );
+    try {
+      return Material(
+        type: MaterialType.transparency,
+        child: builder(context, content, actions),
+      );
+    } catch (e, st) {
+      // Rule: never leave the user with no banner and no decision.
+      _customFailed = true;
+      debugPrint('CookiePanda: custom banner builder threw ($e); '
+          'showing the standard banner');
+      FlutterError.reportError(FlutterErrorDetails(
+        exception: e,
+        stack: st,
+        library: 'cookie_panda',
+        context: ErrorDescription('while calling CookiePandaScope.bannerBuilder'),
+      ));
+      return null;
+    }
+  }
+
+  Widget _overlay(BuildContext context) {
     if (_stage == _Stage.customize) {
       return MobileCustomizeTemplate(
         config: _config,
@@ -515,18 +649,19 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
         withLI: _liMode,
         onAcceptAll: () => _commit(_acceptAll()),
         onSave: (g, sf, li) => _commit(_fromGroups(g, sf, li)),
+        onBack: _backToLayer1,
       );
     }
+    final custom = _customLayer1(context);
+    _customLayer1Shown = custom != null;
+    if (custom != null) return custom;
     if (widget.tv) {
       return TvConsentTemplate(
         config: _config,
         vendorCount: _vendorCount,
         onAcceptAll: () => _commit(_acceptAll()),
         onRejectAll: () => _commit(TcfSelection.rejectAll()),
-        onManage: () => setState(() {
-          _openVendorList = false;
-          _stage = _Stage.customize;
-        }),
+        onManage: _openCustomize,
         onShowVendors: _vendorRecords.isEmpty ? null : _showVendors,
         gvlNames: _gvlNames,
       );
@@ -540,10 +675,7 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
           vendorCount: _vendorCount,
           onAcceptAll: () => _commit(_acceptAll()),
           onRejectAll: () => _commit(TcfSelection.rejectAll()),
-          onCustomize: () => setState(() {
-            _openVendorList = false;
-            _stage = _Stage.customize;
-          }),
+          onCustomize: _openCustomize,
           onShowVendors: _vendorRecords.isEmpty ? null : _showVendors,
           gvlNames: _gvlNames,
         ),
@@ -633,7 +765,9 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
               child: Directionality(
                 textDirection:
                     isRtl(_localeStr) ? TextDirection.rtl : TextDirection.ltr,
-                child: _overlay(),
+                // A Builder so a custom layer 1 gets a context below the
+                // overlay's Directionality and FocusScope.
+                child: Builder(builder: _overlay),
               ),
             ),
           ),

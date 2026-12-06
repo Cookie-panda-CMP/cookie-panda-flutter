@@ -253,6 +253,11 @@ class MobileCustomizeTemplate extends StatefulWidget {
       Map<String, bool> liGroupState) onSave;
   final VoidCallback onAcceptAll;
 
+  /// Back to layer 1. When set, the header shows a back arrow and the system
+  /// Back (phone gesture, TV remote) returns to layer 1 instead of popping the
+  /// host route.
+  final VoidCallback? onBack;
+
   const MobileCustomizeTemplate({
     super.key,
     required this.config,
@@ -260,6 +265,7 @@ class MobileCustomizeTemplate extends StatefulWidget {
     required this.specialFeatures,
     required this.onSave,
     required this.onAcceptAll,
+    this.onBack,
     this.vendors = const [],
     this.gvlNames = const GvlNames(),
     this.vendorCount = 0,
@@ -318,15 +324,26 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
   Widget build(BuildContext context) {
     final t = widget.config.theme;
     final c = widget.config.copy;
-    return Material(
+    final screen = Material(
       color: t.surface,
       child: SafeArea(
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              padding: EdgeInsets.fromLTRB(
+                  widget.onBack != null ? 4 : 16, 12, 16, 12),
               child: Row(
                 children: [
+                  if (widget.onBack != null) ...[
+                    IconButton(
+                      onPressed: widget.onBack,
+                      tooltip: 'Back',
+                      color: t.text,
+                      focusColor: t.text.withValues(alpha: 0.18),
+                      icon: const BackButtonIcon(),
+                    ),
+                    const SizedBox(width: 2),
+                  ],
                   if (widget.config.showLogo) ...[
                     _Logo(bg: t.primary, fg: t.primaryText),
                     const SizedBox(width: 10),
@@ -463,6 +480,15 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
           ],
         ),
       ),
+    );
+    final back = widget.onBack;
+    if (back == null) return screen;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) back();
+      },
+      child: screen,
     );
   }
 

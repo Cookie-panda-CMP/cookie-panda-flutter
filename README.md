@@ -54,6 +54,105 @@ CookiePandaScope(
 );
 ```
 
+## Your own banner (Enterprise)
+
+On the Enterprise plan (feature `custom_banner`) your app can draw **layer 1**
+of the consent UI itself. Cookie Panda keeps everything else: the config, the
+locked legal text, the purposes, the vendor count, translations, the decision
+logic (TC string, GPP, `IABTCF_*` keys, storage, consent record, `onChange`),
+layer 2 (Customize and the vendor list) and the "Privacy choices" control.
+
+```dart
+CookiePandaScope(
+  token: 'cp_your_app_token',
+  apiBaseUrl: 'https://edge.cookiepanda.app',
+  bannerBuilder: (context, content, actions) => MyConsentSheet(
+    title: content.title,
+    message: content.message,        // show in full
+    purposes: content.purposes,      // TCF: show them
+    vendorsText: content.vendorsText,
+    onVendors: actions.showVendors,
+    onReject: actions.rejectAll,     // as prominent as Accept all
+    onAccept: actions.acceptAll,
+    onCustomize: actions.customize,
+    onClose: actions.close,
+  ),
+  child: const MyHomePage(),
+);
+```
+
+How it works:
+
+- The builder is used only when the loaded config says `custom_ui_allowed: true`
+  (the plan includes `custom_banner` and it is not switched off in the
+  dashboard). Otherwise, or when the config could not be loaded, the SDK shows
+  its built-in banner and logs one warning: *custom banner needs the Enterprise
+  plan (custom_banner) or was switched off in the dashboard; showing the
+  standard banner*.
+- If the builder **throws** when the SDK calls it, the SDK reports the error,
+  shows its built-in banner and keeps it for the rest of the session. Flutter
+  has no error boundary, so an exception thrown later inside your own widgets'
+  `build` methods cannot be caught by the SDK: Flutter shows its usual error
+  widget there. Test your banner.
+- It covers the phone and the TV scope (`tv: true`); `content.isTv` tells you
+  which. The SDK places your widget over the whole screen (above your app) and
+  gives it a transparent `Material`, so draw your own scrim and layout. On TV
+  the SDK moves D-pad focus into your banner when it appears; make every
+  control focusable.
+- `customize()` and `showVendors()` hide your layer 1 and open the SDK's own
+  layer 2; its Back arrow (and the system Back / TV remote Back) returns to your
+  layer 1.
+- Decisions go through the same code as the built-in buttons. The consent
+  record's user agent gets `; custom-ui` (e.g. `CookiePanda-Flutter/0.2 (ios;
+  custom-ui)`) when the layer 1 the user saw was yours, including a decision
+  made in layer 2 opened from it.
+- No "Powered by Cookie Panda" is required on your layer 1.
+
+`CustomBannerContent`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `title` | `String` | Localized title. |
+| `message` | `String` | The layer-1 notice. Under the TCF: the locked, certified disclosure with the vendor count filled in (the text the built-in banner shows). Outside the TCF: your dashboard message. Show it in full. |
+| `tcf` | `bool` | The IAB TCF applies (EU / EEA / UK / CH). |
+| `purposesLabel` | `String` | e.g. "Purposes". |
+| `purposes` | `List<String>` | TCF only: the purpose and Stack names exactly as the built-in banner lists them (purpose 1 + Stack 42). Empty outside the TCF. |
+| `specialFeaturesLabel` | `String` | e.g. "Special features". |
+| `specialFeatures` | `List<String>` | TCF only: the special feature names. Empty otherwise. |
+| `vendorCount` | `int?` | Disclosed vendors; `null` when unknown or outside the TCF. |
+| `vendorsText` | `String?` | "See our 34 partners"; `null` when there is no vendor list. |
+| `acceptText`, `rejectText`, `customizeText` | `String` | Localized button labels. |
+| `showReject` | `bool` | Always `true` under the TCF. |
+| `canCustomize` | `bool` | Always `true` on Flutter: phone and TV both have layer 2. |
+| `reopened` | `bool` | Shown again from Privacy choices (a decision exists). |
+| `isTv` | `bool` | The scope has `tv: true`. |
+| `colors` | `CustomBannerColors` | `primary`, `primaryText`, `background`, `text` from the dashboard, resolved for the surface (light phone sheet, or the dark TV screen). |
+| `locale` | `String` | Language code used, e.g. `en`. |
+| `qr` | `CustomBannerQr?` | Always `null` on Flutter: the Flutter TV template has no "Choose on your phone" pairing. |
+
+`CustomBannerActions`:
+
+| Action | What it does |
+|---|---|
+| `acceptAll()` | Accept everything (same commit as the built-in button). |
+| `rejectAll()` | Reject everything but strictly necessary. |
+| `customize()` | Open the SDK's layer 2. Back returns to your layer 1. |
+| `showVendors()` | Open layer 2 with the vendor list expanded. Does nothing (debug log) when `vendorsText` is `null`. |
+| `close()` | The built-in Back / close: on the first show it is Reject all; reopened from Privacy choices it closes and keeps the stored decision. |
+
+Actions do nothing once your layer 1 is gone, so a double tap never records two
+decisions.
+
+**Your banner must follow the rules.** The SDK cannot check what you draw, so
+you, the publisher, are responsible for it:
+
+- Show `message` in full, unchanged.
+- Under the TCF (`tcf: true`) show the `purposes` (and `specialFeatures`) and a
+  link to the vendor list (`vendorsText` → `showVendors()`).
+- Accept all and Reject all equally prominent, on the same screen.
+- Customize reachable from layer 1.
+- Nothing pre-selected.
+
 ## What it does
 
 1. Fetches your config from `GET /v1/config/{token}?platform=flutter` (banner
@@ -106,6 +205,7 @@ CookiePandaScope(
 | `locale` | `String?` | device locale | Force a short code, e.g. `'de'`. |
 | `resurfaceControl` | `bool` | `true` | Float the "Privacy choices" control after a decision (TCF v2.2 #31/#32). |
 | `onChange` | `ValueChanged<ConsentCategories>?` | — | Fired when the user decides. |
+| `bannerBuilder` | `CustomBannerBuilder?` | — | Enterprise: draw layer 1 yourself. See [Your own banner](#your-own-banner-enterprise). |
 
 Read consent later with the same callback, or persisted state via the SDK on
 next launch.

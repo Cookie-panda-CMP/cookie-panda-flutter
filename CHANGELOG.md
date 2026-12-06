@@ -2,6 +2,11 @@
 
 ## 0.4.7
 
+- **Your own banner (Enterprise).** New `CookiePandaScope.bannerBuilder` lets an
+  Enterprise app (feature `custom_banner`, `custom_ui_allowed` in the config)
+  draw layer 1 itself from a `CustomBannerContent` and `CustomBannerActions`.
+  Cookie Panda keeps the legal text, the decision logic and layer 2. Layer 2
+  now has a Back arrow, and system Back returns to layer 1.
 - **A calmer first screen.** The purposes and special features now sit as a
   bulleted list in a light-tinted box under the notice (purpose 1 + Stack 42),
   instead of a run-on "Purposes: …" sentence. On the phone sheet, Reject all and
