@@ -190,7 +190,8 @@ CustomBannerContent buildCustomBannerContent({
   final items = tcf
       ? layer1PurposeItems(names: gvlNames, useStack: true)
       : const Layer1Items([], []);
-  final count = tcf && vendorCount != null && vendorCount > 0 ? vendorCount : null;
+  final count =
+      tcf && vendorCount != null && vendorCount > 0 ? vendorCount : null;
   return CustomBannerContent(
     title: c.title,
     message: renderDisclosure(c.message, count),
@@ -208,19 +209,13 @@ CustomBannerContent buildCustomBannerContent({
     canCustomize: true,
     reopened: reopened,
     isTv: tv,
-    colors: tv
-        ? CustomBannerColors(
-            primary: t.primary,
-            primaryText: t.primaryText,
-            background: t.surfaceDark,
-            text: t.textDark,
-          )
-        : CustomBannerColors(
-            primary: t.primary,
-            primaryText: t.primaryText,
-            background: t.surface,
-            text: t.text,
-          ),
+    // TV: the same colors the TV banner and Customize screen use (0.4.8).
+    colors: CustomBannerColors(
+      primary: t.primary,
+      primaryText: t.primaryText,
+      background: t.surface,
+      text: t.text,
+    ),
     locale: locale,
   );
 }

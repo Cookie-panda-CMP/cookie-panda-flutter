@@ -109,9 +109,12 @@ class RemoteConfig {
         (rawBanner['copy'] as Map?)?.cast<String, dynamic>() ?? const {};
     final compliance =
         (json['compliance'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final behavior =
+        (rawBanner['behavior'] as Map?)?.cast<String, dynamic>() ?? const {};
 
     final theme = AppBannerTheme(
       primary: _hex(colors['primary'], const Color(0xFF15171C)),
+      primaryText: _hex(colors['primary_text'], const Color(0xFFFFFFFF)),
       surface: _hex(colors['background'], const Color(0xFFFFFFFF)),
       surfaceDark: _hex(colors['background_dark'], const Color(0xFF15171C)),
       text: _hex(colors['text'], const Color(0xFF0A0A0C)),
@@ -166,10 +169,11 @@ class RemoteConfig {
         showPoweredBy: rawBanner['show_powered_by'] as bool? ?? true,
         // TCF v2.2 #31/#32 — the floating resurface control. On unless the
         // tenant provides its own settings entry.
-        showResurfaceControl:
-            ((rawBanner['behavior'] as Map?)?.cast<String, dynamic>() ??
-                    const {})['show_resurface'] as bool? ??
-                true,
+        showResurfaceControl: behavior['show_resurface'] as bool? ?? true,
+        // TV corners: pill (default) | rounded | square.
+        buttonShape: ButtonShape.parse(behavior['button_shape']),
+        // TV layer 1: card (default) | panel | drawer | bar | full.
+        tvLayout: TvLayout.parse(behavior['tv_layout']),
       ),
       translations: translations,
       cmpId: (json['cmp_id'] as num?)?.toInt() ?? 0,

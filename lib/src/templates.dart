@@ -1,20 +1,28 @@
 /// Native consent template widgets (mobile sheet, mobile full-screen customize,
-/// TV full-screen). All render from [AppBannerConfig] — the same Dart code runs
-/// on iOS, Android, Android TV, and (for validation) Flutter web.
+/// TV full-screen, TV customize). All render from [AppBannerConfig] — the
+/// same Dart code runs on iOS, Android, Android TV, and (for validation)
+/// Flutter web.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
+import 'package:flutter/services.dart';
 
 import 'app_config.dart';
 import 'gvl_atp.dart';
 import 'layer1_disclosure.dart';
 import 'i18n.dart' show renderDisclosure;
 
+part 'tv_banner.dart';
+part 'tv_customize.dart';
+
 class _Logo extends StatelessWidget {
   final Color bg;
   final Color fg;
-  final double size;
-  const _Logo({required this.bg, required this.fg, this.size = 24});
+  final double size = 24;
+  const _Logo({required this.bg, required this.fg});
 
   @override
   Widget build(BuildContext context) {
@@ -227,6 +235,35 @@ class _OutlineButton extends StatelessWidget {
   }
 }
 
+/// consent-li: the groups that carry an LI object toggle — LI-eligible
+/// purposes actually declared by a disclosed vendor. Empty outside consent-li.
+List<ConsentGroup> _liGroupsFor(
+  bool withLI,
+  List<ConsentGroup> groups,
+  List<GvlVendor> vendors,
+) =>
+    !withLI
+        ? const []
+        : groups
+            .where(
+              (g) => g.liEligibleIds.any(
+                (id) => vendors.any((v) => v.legIntPurposes.contains(id)),
+              ),
+            )
+            .toList();
+
+/// TCF v2.2 policy check #25 — how many disclosed vendors seek consent for
+/// this group's purposes and how many rely on legitimate interest. Empty
+/// until the GVL lands, so a loading screen never claims "0 vendors".
+String _vendorCountsLine(List<GvlVendor> vendors, ConsentGroup g) {
+  if (vendors.isEmpty) return '';
+  final ids = g.purposeIds.toSet();
+  final consent = vendors.where((v) => v.purposes.any(ids.contains)).length;
+  final li = vendors.where((v) => v.legIntPurposes.any(ids.contains)).length;
+  final s = '$consent vendor${consent == 1 ? '' : 's'} seek consent';
+  return li > 0 ? '$s, $li rely on legitimate interest' : s;
+}
+
 /// Full-screen Customize screen — purpose groups + special features + links.
 class MobileCustomizeTemplate extends StatefulWidget {
   final AppBannerConfig config;
@@ -289,12 +326,8 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
   // consent-li: which groups carry an LI object toggle (LI-eligible purposes
   // actually declared by a disclosed vendor), and their opt-out state (LI is
   // established until the user objects, so it starts ON).
-  List<ConsentGroup> get _liGroups => !widget.withLI
-      ? const []
-      : widget.groups
-          .where((g) => g.liEligibleIds.any(
-              (id) => widget.vendors.any((v) => v.legIntPurposes.contains(id))))
-          .toList();
+  List<ConsentGroup> get _liGroups =>
+      _liGroupsFor(widget.withLI, widget.groups, widget.vendors);
   late final Map<String, bool> _liState = {
     for (final g in _liGroups) g.name: true,
   };
@@ -309,16 +342,7 @@ class _MobileCustomizeTemplateState extends State<MobileCustomizeTemplate> {
   /// TCF v2.2 policy check #25 — how many disclosed vendors seek consent for
   /// this group's purposes and how many rely on legitimate interest. Empty
   /// until the GVL lands, so a loading screen never claims "0 vendors".
-  String _counts(ConsentGroup g) {
-    if (widget.vendors.isEmpty) return '';
-    final ids = g.purposeIds.toSet();
-    final consent =
-        widget.vendors.where((v) => v.purposes.any(ids.contains)).length;
-    final li =
-        widget.vendors.where((v) => v.legIntPurposes.any(ids.contains)).length;
-    final s = '$consent vendor${consent == 1 ? '' : 's'} seek consent';
-    return li > 0 ? '$s, $li rely on legitimate interest' : s;
-  }
+  String _counts(ConsentGroup g) => _vendorCountsLine(widget.vendors, g);
 
   @override
   Widget build(BuildContext context) {
@@ -685,153 +709,8 @@ class ResurfaceControl extends StatelessWidget {
   }
 }
 
-/// TV / CTV full-screen 10-foot UI with D-pad / remote focus.
-class TvConsentTemplate extends StatelessWidget {
-  final AppBannerConfig config;
-  final VoidCallback onAcceptAll;
-  final VoidCallback onRejectAll;
-  final VoidCallback onManage;
-
-  /// Disclosed GVL vendor count; `null` while the GVL is still loading.
-  final int? vendorCount;
-
-  /// Direct, D-pad-focusable route from layer 1 to the vendor list (#6).
-  final VoidCallback? onShowVendors;
-
-  /// Fetched GVL — layer 1 must name Purposes/Special Features with ITS names (#7).
-  final GvlNames gvlNames;
-
-  const TvConsentTemplate({
-    super.key,
-    required this.config,
-    required this.onAcceptAll,
-    required this.onRejectAll,
-    required this.onManage,
-    this.vendorCount,
-    this.onShowVendors,
-    this.gvlNames = const GvlNames(),
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final t = config.theme;
-    final c = config.copy;
-    final initial = config.tv.initialFocus;
-    return Material(
-      color: t.surfaceDark,
-      child: Padding(
-        padding: const EdgeInsets.all(48),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                _Logo(bg: t.textDark, fg: t.surfaceDark, size: 30),
-                const SizedBox(width: 12),
-                Text('Cookie Panda',
-                    style: TextStyle(
-                        fontSize: 14,
-                        color: t.textDark.withValues(alpha: 0.8))),
-              ],
-            ),
-            const Spacer(),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 900),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(c.title,
-                      style: TextStyle(
-                          fontSize: 30,
-                          fontWeight: FontWeight.w600,
-                          color: t.textDark)),
-                  const SizedBox(height: 12),
-                  // The full TCF v2.2 layer-1 disclosure — the same copy the
-                  // mobile sheet shows, with the live vendor count filled in.
-                  // (It used to be a shorter, non-compliant CTV-only string.)
-                  Text(
-                    renderDisclosure(c.message, vendorCount),
-                    style: TextStyle(
-                        fontSize: 14,
-                        height: 1.5,
-                        color: t.textDark.withValues(alpha: 0.7)),
-                  ),
-                  // useStack: on a 10-foot UI the ten individual purpose names
-                  // overflow and truncate, and a truncated list fails check #7
-                  // just as surely as a paraphrase. Stack 42 == purposes 2-11.
-                  const SizedBox(height: 14),
-                  Layer1PurposesBox(
-                    items: layer1PurposeItems(names: gvlNames, useStack: true),
-                    purposesLabel: c.purposesLabel,
-                    specialFeaturesLabel: c.specialFeaturesLabel,
-                    ink: t.textDark,
-                    style: Layer1PurposesBoxStyle.tv,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 28),
-            Row(
-              children: [
-                _TvButton(
-                  t: t,
-                  label: c.acceptAll,
-                  autofocus: initial == 'accept',
-                  onPressed: onAcceptAll,
-                ),
-                const SizedBox(width: 14),
-                if (config.showRejectAll)
-                  _TvButton(
-                    t: t,
-                    label: c.rejectAll,
-                    autofocus: initial == 'reject',
-                    onPressed: onRejectAll,
-                  ),
-                if (config.showRejectAll) const SizedBox(width: 14),
-                _TvButton(
-                  t: t,
-                  label: 'Manage options',
-                  autofocus: initial == 'manage',
-                  onPressed: onManage,
-                ),
-                // TCF v2.2 #6 — direct, focusable route to the vendor list.
-                if (onShowVendors != null) ...[
-                  const SizedBox(width: 14),
-                  _TvButton(
-                    t: t,
-                    label: renderDisclosure(c.vendors, vendorCount),
-                    autofocus: false,
-                    onPressed: onShowVendors!,
-                  ),
-                ],
-              ],
-            ),
-            const Spacer(),
-            if (config.tv.remoteHint)
-              Align(
-                alignment: Alignment.centerRight,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.settings_remote,
-                        size: 16, color: t.textDark.withValues(alpha: 0.45)),
-                    const SizedBox(width: 6),
-                    Text('Navigate with your remote',
-                        style: TextStyle(
-                            fontSize: 12,
-                            color: t.textDark.withValues(alpha: 0.45))),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// A focusable 10-foot button. Focused = filled (focus_style 'fill'); unfocused
-/// = outlined. Genuinely focus-driven so D-pad / remote navigation validates.
+/// A focusable 10-foot button (the TV "Privacy choices" control). Focused =
+/// filled (focus_style 'fill'); unfocused = outlined.
 class _TvButton extends StatefulWidget {
   final AppBannerTheme t;
   final String label;

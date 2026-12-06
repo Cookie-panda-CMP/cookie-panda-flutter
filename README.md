@@ -250,9 +250,21 @@ right-to-left automatically.
 
 Theme (colors, logo, copy) and the chosen template come from the **remote config
 you publish in the Cookie Panda designer** — no app rebuild to restyle. The
-default is the monochrome Cookie Panda house style (`#15171C` on white,
-inverted on TV). Templates: `mobile_sheet`, `mobile_fullscreen` (Customize),
-`tv_fullscreen`.
+default is the monochrome Cookie Panda house style (`#15171C` on white).
+Templates: `mobile_sheet`, `mobile_fullscreen` (Customize), `tv_fullscreen`.
+
+On TV (`tv: true`) the banner and the Customize screen use `colors.background`,
+`colors.text`, `colors.primary` and `colors.primary_text`, and two TV settings
+from `banner.behavior`:
+
+- `tv_layout`: `card` (default; centered card on a dimmed app), `panel`
+  (bottom edge), `drawer` (right side), `bar` (slim bottom strip; shown as the
+  panel wherever the IAB TCF applies) or `full` (whole screen).
+- `button_shape`: `pill` (default), `rounded` or `square`.
+
+TV sizes follow the screen, so the same layout fits 1080p and 720p TVs at any
+pixel ratio. D-pad: Left/Right along a row of buttons, Up/Down in a column (or
+to scroll the notice), OK to choose.
 
 ## Platform support
 
@@ -274,8 +286,10 @@ flutter test integration_test/iabtcf_keys_test.dart -d <device>   # on-device IA
 
 - Mobile Customize shows **purpose groups** (Storage / Ads / Analytics) + special
   features; a full per-vendor toggle list (like the web SDK) is on the roadmap.
-- TV uses the mobile Customize screen for "Manage options" (a TV-native
-  preferences screen is planned).
+- On TV (`tv: true`), "Manage options" opens a TV-native Customize screen
+  (`TvCustomizeTemplate`) in the banner colors and `behavior.button_shape`,
+  driven by the remote: Up/Down move, Left/Right within a button row, OK
+  switches, Back returns to layer 1.
 - No IFA (IDFA/AAID) collection or ATT prompt — the app owns the system prompts;
   the SDK owns consent. `subject_id` is a per-install UUID.
 - Consent-only model (no legitimate-interest claims) → Reject-all is full parity.

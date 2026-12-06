@@ -218,8 +218,8 @@ void main() {
         locale: 'en',
       );
       expect(c.isTv, isTrue);
-      expect(c.colors.background, config.theme.surfaceDark);
-      expect(c.colors.text, config.theme.textDark);
+      expect(c.colors.background, config.theme.surface);
+      expect(c.colors.text, config.theme.text);
       expect(c.qr, isNull);
     });
   });

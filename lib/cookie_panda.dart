@@ -359,7 +359,12 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
     return widget.tv
         ? base.copyWith(
             template: ConsentTemplate.tvFullscreen,
-            tv: const TvSettings(enabled: true))
+            tv: const TvSettings(enabled: true),
+            // Under the IAB TCF the slim bar is shown as the bottom panel.
+            tvLayout: base.tvLayout.shownWith(
+              tcfApplies: _remote.tcfApplies,
+            ),
+          )
         : base;
   }
 
@@ -635,6 +640,23 @@ class _CookiePandaScopeState extends State<CookiePandaScope> {
   }
 
   Widget _overlay(BuildContext context) {
+    if (_stage == _Stage.customize && widget.tv) {
+      // The 10-foot layer 2: publisher colors, button shape, D-pad focus.
+      return TvCustomizeTemplate(
+        config: _config,
+        groups: _groups,
+        specialFeatures: _specialFeatureRows,
+        vendors: _vendorRecords,
+        gvlNames: _gvlNames,
+        vendorCount: _allVendors.length,
+        partnerCount: _allAtp.length,
+        openVendorList: _openVendorList,
+        withLI: _liMode,
+        onAcceptAll: () => _commit(_acceptAll()),
+        onSave: (g, sf, li) => _commit(_fromGroups(g, sf, li)),
+        onBack: _backToLayer1,
+      );
+    }
     if (_stage == _Stage.customize) {
       return MobileCustomizeTemplate(
         config: _config,

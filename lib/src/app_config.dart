@@ -110,9 +110,55 @@ class TvSettings {
   const TvSettings({
     this.enabled = false,
     this.focusStyle = 'fill',
-    this.initialFocus = 'manage',
+    this.initialFocus = 'accept',
     this.remoteHint = true,
   });
+}
+
+/// `behavior.button_shape` in the config: the corners of the TV buttons, boxes,
+/// focused rows and switches. Anything unknown is [pill].
+enum ButtonShape {
+  pill,
+  rounded,
+  square;
+
+  static ButtonShape parse(Object? v) => switch (v) {
+        'rounded' => ButtonShape.rounded,
+        'square' => ButtonShape.square,
+        _ => ButtonShape.pill,
+      };
+}
+
+/// `behavior.tv_layout` in the config: where the TV banner (layer 1) sits.
+/// Anything unknown is [card].
+enum TvLayout {
+  /// Centered card on a dimmed app (design "B", the default).
+  card,
+
+  /// Docked to the bottom edge, full width; buttons stacked on the right.
+  panel,
+
+  /// Down the right side, full height; buttons stacked.
+  drawer,
+
+  /// A slim strip along the bottom, one row. Never under the IAB TCF.
+  bar,
+
+  /// The whole screen in the banner background.
+  full;
+
+  static TvLayout parse(Object? v) => switch (v) {
+        'panel' => TvLayout.panel,
+        'drawer' => TvLayout.drawer,
+        'bar' => TvLayout.bar,
+        'full' => TvLayout.full,
+        _ => TvLayout.card,
+      };
+
+  /// The layout actually shown: under the IAB TCF the bar has no room for
+  /// the full notice and the purposes, so it becomes the [panel].
+  TvLayout shownWith({required bool tcfApplies}) =>
+      tcfApplies && this == TvLayout.bar ? TvLayout.panel : this;
 }
 
 @immutable
@@ -130,6 +176,13 @@ class AppBannerConfig {
   /// Turn it off for hosts that surface their own settings entry.
   final bool showResurfaceControl;
 
+  /// `behavior.button_shape` (TV): pill (default), rounded or square.
+  final ButtonShape buttonShape;
+
+  /// `behavior.tv_layout` (TV layer 1): card (default), panel, drawer, bar or
+  /// full. `CookiePandaScope` folds bar into panel where the TCF applies.
+  final TvLayout tvLayout;
+
   const AppBannerConfig({
     this.template = ConsentTemplate.mobileSheet,
     this.theme = const AppBannerTheme(),
@@ -139,6 +192,8 @@ class AppBannerConfig {
     this.showPoweredBy = true,
     this.showRejectAll = true,
     this.showResurfaceControl = true,
+    this.buttonShape = ButtonShape.pill,
+    this.tvLayout = TvLayout.card,
   });
 
   AppBannerConfig copyWith({
@@ -150,6 +205,8 @@ class AppBannerConfig {
     bool? showPoweredBy,
     bool? showRejectAll,
     bool? showResurfaceControl,
+    ButtonShape? buttonShape,
+    TvLayout? tvLayout,
   }) {
     return AppBannerConfig(
       template: template ?? this.template,
@@ -160,6 +217,8 @@ class AppBannerConfig {
       showPoweredBy: showPoweredBy ?? this.showPoweredBy,
       showRejectAll: showRejectAll ?? this.showRejectAll,
       showResurfaceControl: showResurfaceControl ?? this.showResurfaceControl,
+      buttonShape: buttonShape ?? this.buttonShape,
+      tvLayout: tvLayout ?? this.tvLayout,
     );
   }
 }

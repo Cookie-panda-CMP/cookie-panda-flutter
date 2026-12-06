@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.8
+
+- **TV opens on Accept all** (`TvSettings.initialFocus` default `accept`, was `manage`), and a custom TV banner gets the TV colors (`background` / `text`, not the `_dark` ones).
+- **Customize on the TV matches the new banner.** With `tv: true`, layer 2 is
+  now a 10-foot screen (`TvCustomizeTemplate`) instead of the phone screen
+  stretched onto the TV: the publisher's colors, `behavior.button_shape`
+  (pill, rounded, square), large type, switches, focused rows with a ring, and
+  D-pad focus (Up/Down between items, Left/Right in button rows, OK switches,
+  Back returns to layer 1). Same content, order, defaults and save path. The
+  phone Customize is unchanged.
+- **The TV banner (layer 1) is design "B"**, like the other TV SDKs: the
+  banner colors, `behavior.tv_layout` (card, panel, drawer, bar, full; the bar
+  becomes the panel under the IAB TCF) and `behavior.button_shape`. It now fits
+  a 1080p Android TV at DPR 2 (960×540 logical px); the old button row
+  overflowed there. New `TvLayout` enum and `AppBannerConfig.tvLayout`.
+- `colors.primary_text` from the config is now honored (it was ignored).
+
 ## 0.4.7
 
 - **Your own banner (Enterprise).** New `CookiePandaScope.bannerBuilder` lets an
